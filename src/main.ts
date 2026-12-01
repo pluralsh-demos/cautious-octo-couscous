@@ -1,0 +1,285 @@
+import { Board, ResolvedBall, createBoard, dropBall, stepBoard } from './board'
+import {
+  BALL_R,
+  CLEAR_HEAL,
+  ENEMY_ATTACK_DELAY_FRAMES,
+  ENRAGE_STEP,
+  SLOT_W,
+  STEP_MS,
+  STORY_H,
+  W,
+} from './config'
+import { ENCOUNTERS } from './encounters'
+import { Fx } from './fx'
+import { generateLayout } from './layout'
+import { applyMeta, buyMeta, META_UPGRADES, settleRun, startingCoins } from './meta'
+import { buttonRect, draw, hitRect, listCardRect } from './render'
+import { createRng, shuffle } from './rng'
+import { loadMeta, saveMeta } from './storage'
+import { Story } from './story'
+import type { FloatingText, GameState } from './types'
+import { INITIAL_STATS, pickShopOffers, slotPoints } from './upgrades'
+
+const canvas = document.querySelector<HTMLCanvasElement>('#game')
+const ctx = canvas?.getContext('2d')
+if (!canvas || !ctx) throw new Error('Canvas #game not found')
+
+const fx = new Fx()
+const story = new Story()
+let floaters: FloatingText[] = []
+let pendingAttacks: number[] = []
+
+const newBoard = (encounter: number, runSeed: number): Board =>
+  createBoard(generateLayout(createRng(runSeed + encounter), encounter + 1, ENCOUNTERS[encounter].isBoss), (x, y) => {
+    fx.burst(x, y, '#ff3df2', 10)
+    fx.kick(3)
+    fx.beep(520 + Math.random() * 300)
+  })
+
+const initialGame = (): GameState => ({
+  phase: 'title',
+  encounter: 0,
+  enemyHp: ENCOUNTERS[0].maxHp,
+  playerHp: INITIAL_STATS.maxHp,
+  enrage: 0,
+  coins: 0,
+  totalEarned: 0,
+  ballsLeft: INITIAL_STATS.ballsPerRound,
+  stats: INITIAL_STATS,
+  offers: [],
+  meta: loadMeta(),
+  bankGain: 0,
+  runSeed: Date.now() >>> 0,
+  aimX: W / 2,
+})
+
+let game = initialGame()
+let board = newBoard(0, game.runSeed)
+
+const startEncounter = (encounter: number): void => {
+  game = {
+    ...game,
+    phase: 'playing',
+    encounter,
+    enemyHp: ENCOUNTERS[encounter].maxHp,
+    ballsLeft: game.stats.ballsPerRound,
+    enrage: 0,
+    offers: [],
+  }
+  board = newBoard(encounter, game.runSeed)
+  pendingAttacks = []
+  floaters = []
+  story.startEncounter(encounter)
+}
+
+const startRun = (): void => {
+  const stats = applyMeta(game.meta)
+  game = {
+    ...game,
+    stats,
+    playerHp: stats.maxHp,
+    coins: startingCoins(game.meta),
+    totalEarned: 0,
+    bankGain: 0,
+    runSeed: Date.now() >>> 0,
+  }
+  story.reset()
+  startEncounter(0)
+}
+
+const openShop = (): void => {
+  const offers = pickShopOffers(createRng(game.runSeed + game.encounter * 7919), game.encounter)
+  game = {
+    ...game,
+    phase: 'shop',
+    offers,
+    playerHp: Math.min(game.stats.maxHp, game.playerHp + CLEAR_HEAL),
+  }
+  pendingAttacks = []
+  story.defeatEnemy()
+  fx.beep(880, 0.2)
+}
+
+const finishRun = (isWin: boolean): void => {
+  const settled = settleRun(game.meta, game.totalEarned, isWin)
+  saveMeta(settled.meta)
+  game = { ...game, phase: isWin ? 'victory' : 'over', meta: settled.meta, bankGain: settled.bankGain }
+  pendingAttacks = []
+  if (isWin) story.defeatEnemy()
+  fx.kick(10)
+  fx.beep(isWin ? 990 : 120, 0.4)
+}
+
+const buyOffer = (index: number): void => {
+  const offer = game.offers[index]
+  if (!offer || offer.sold || game.coins < offer.price) return
+  const stats = offer.upgrade.apply(game.stats)
+  game = {
+    ...game,
+    stats,
+    coins: game.coins - offer.price,
+    playerHp: Math.min(stats.maxHp, game.playerHp + (offer.upgrade.heal ?? 0)),
+    offers: game.offers.map((o, i) => (i === index ? { ...o, sold: true } : o)),
+  }
+  fx.beep(660, 0.1)
+}
+
+const buyMetaUpgrade = (index: number): void => {
+  const upgrade = META_UPGRADES[index]
+  if (!upgrade) return
+  const meta = buyMeta(game.meta, upgrade.id)
+  if (!meta) return
+  saveMeta(meta)
+  game = { ...game, meta }
+  fx.beep(660, 0.1)
+}
+
+const scoreBall = (ball: ResolvedBall): void => {
+  const encounter = ENCOUNTERS[game.encounter]
+  const value = board.slotValues[ball.slot]
+  const points = slotPoints(value, ball.hits, game.stats)
+  const damage = encounter.isBoss ? Math.round(points * game.stats.bossDamage) : points
+  game = {
+    ...game,
+    coins: game.coins + points,
+    totalEarned: game.totalEarned + points,
+    enemyHp: Math.max(0, game.enemyHp - damage),
+  }
+  floaters.push({ x: ball.slot * SLOT_W + SLOT_W / 2, y: ball.y - 10, text: `+${points}`, life: 1.5 })
+  fx.burst(ball.x, ball.y, '#ffd60a', value >= 5 ? 24 : 8)
+  fx.beep(220 + value * 60, 0.12)
+  if (value >= 10) fx.kick(6)
+  if (encounter.isBoss) board.slotValues = shuffle(Math.random, board.slotValues)
+
+  story.attack('player')
+  story.hit('enemy', damage > 0 ? `-${damage}` : 'MISS', damage > 0 ? '#ffd60a' : '#9ca3af')
+  if (game.enemyHp > 0) pendingAttacks = [...pendingAttacks, ENEMY_ATTACK_DELAY_FRAMES]
+}
+
+const enemyAttack = (): void => {
+  const encounter = ENCOUNTERS[game.encounter]
+  const raw = Math.round(encounter.damage * (1 + ENRAGE_STEP * game.enrage))
+  const damage = Math.max(1, raw - game.stats.armor)
+  game = { ...game, playerHp: Math.max(0, game.playerHp - damage) }
+  story.attack('enemy')
+  story.hit('player', `-${damage}`, '#ff5d5d')
+  fx.kick(4)
+  fx.beep(150, 0.1)
+}
+
+const runEnemyAttacks = (): void => {
+  const counted = pendingAttacks.map((frames) => frames - 1)
+  const dueCount = counted.filter((frames) => frames <= 0).length
+  pendingAttacks = counted.filter((frames) => frames > 0)
+  for (let i = 0; i < dueCount && game.enemyHp > 0 && game.playerHp > 0; i++) enemyAttack()
+}
+
+const checkEncounterEnd = (): void => {
+  if (game.playerHp <= 0) return finishRun(false)
+  if (game.enemyHp <= 0) return ENCOUNTERS[game.encounter].isBoss ? finishRun(true) : openShop()
+  const isVolleyOver = game.ballsLeft === 0 && board.balls.length === 0 && pendingAttacks.length === 0
+  if (!isVolleyOver) return
+  game = { ...game, ballsLeft: game.stats.ballsPerRound, enrage: game.enrage + 1 }
+  story.shout('ENEMY ENRAGES!', '#ff5d5d')
+  fx.beep(200, 0.3)
+}
+
+const tick = (): void => {
+  fx.update()
+  story.update()
+  floaters = floaters
+    .map((f) => ({ ...f, y: f.y - 0.6, life: f.life - 0.02 }))
+    .filter((f) => f.life > 0)
+  if (game.phase !== 'playing') return
+
+  for (const ball of stepBoard(board)) scoreBall(ball)
+  runEnemyAttacks()
+  checkEncounterEnd()
+}
+
+const toCanvasX = (event: MouseEvent): number => {
+  const rect = canvas.getBoundingClientRect()
+  const x = ((event.clientX - rect.left) / rect.width) * W
+  return Math.max(BALL_R + 4, Math.min(W - BALL_R - 4, x))
+}
+
+const toBoardY = (event: MouseEvent): number => {
+  const rect = canvas.getBoundingClientRect()
+  return ((event.clientY - rect.top) / rect.height) * canvas.height - STORY_H
+}
+
+const handleListClick = (count: number, x: number, y: number, onPick: (index: number) => void): void => {
+  for (let i = 0; i < count; i++) {
+    if (hitRect(listCardRect(i), x, y)) return onPick(i)
+  }
+}
+
+const handleClick = (event: MouseEvent): void => {
+  const x = toCanvasX(event)
+  const y = toBoardY(event)
+
+  switch (game.phase) {
+    case 'title':
+      if (hitRect(buttonRect, x, y)) startRun()
+      else handleListClick(META_UPGRADES.length, x, y, buyMetaUpgrade)
+      return
+    case 'shop':
+      if (hitRect(buttonRect, x, y)) startEncounter(game.encounter + 1)
+      else handleListClick(game.offers.length, x, y, buyOffer)
+      return
+    case 'over':
+    case 'victory':
+      game = { ...game, phase: 'title', encounter: 0 }
+      story.reset()
+      return
+    case 'playing':
+      if (game.ballsLeft <= 0) return
+      dropBall(board, x, game.stats)
+      game = { ...game, ballsLeft: game.ballsLeft - 1 }
+      fx.beep(330, 0.05)
+  }
+}
+
+const handleKey = (event: KeyboardEvent): void => {
+  const isConfirm = event.key === 'Enter' || event.key === ' '
+  const digit = Number(event.key) - 1
+
+  switch (game.phase) {
+    case 'title':
+      if (isConfirm) startRun()
+      else if (digit >= 0 && digit < META_UPGRADES.length) buyMetaUpgrade(digit)
+      return
+    case 'shop':
+      if (isConfirm) startEncounter(game.encounter + 1)
+      else if (digit >= 0 && digit < game.offers.length) buyOffer(digit)
+      return
+    case 'over':
+    case 'victory':
+      if (!isConfirm) return
+      game = { ...game, phase: 'title', encounter: 0 }
+      story.reset()
+      return
+    case 'playing':
+      return
+  }
+}
+
+canvas.addEventListener('mousemove', (event) => {
+  game = { ...game, aimX: toCanvasX(event) }
+})
+canvas.addEventListener('click', handleClick)
+window.addEventListener('keydown', handleKey)
+
+let last = performance.now()
+let accumulator = 0
+const frame = (now: number): void => {
+  accumulator += Math.min(now - last, 100)
+  last = now
+  while (accumulator >= STEP_MS) {
+    tick()
+    accumulator -= STEP_MS
+  }
+  draw(ctx, game, board, fx, floaters, story)
+  requestAnimationFrame(frame)
+}
+requestAnimationFrame(frame)

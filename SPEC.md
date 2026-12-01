@@ -1,0 +1,211 @@
+# Plinko Wars: Spec and Handoff
+
+## 1. Status
+
+- The code is written. It was **never compiled, run, or played**.
+- The build environment (Strands Box) blocked `node` and `npm`. Volta could not read its platform file.
+- First actions for the next owner:
+  1. `npm install`
+  2. `npm run typecheck`. Fix any type errors.
+  3. `npm run dev`. Play one full run.
+  4. Tune the balance (see section 8).
+- There are no automated tests. Coverage is 0%. The team target is 80%.
+
+## 2. Concept
+
+A browser roguelite. The screen has two parts:
+
+- **Top (story panel):** The hero stands on the left. Foes stand on the right.
+- **Bottom (plinko board):** The player drops balls onto a random pegboard.
+
+The plinko result drives the story. A ball that lands in a slot deals damage to the foe. The foe hits back. The run has 3 foes, then a boss. The boss guards a caged captive. Beat the boss to rescue the captive.
+
+## 3. Stack
+
+| Item | Choice |
+|------|--------|
+| Language | TypeScript 5.6.3 (strict) |
+| Build | Vite 6.0.3 |
+| Physics | matter-js 0.20.0 |
+| Types | @types/matter-js ^0.19.0 |
+| Render | HTML canvas 2D (480×920) |
+| Art | Pixel grids in code. No image files. |
+| Save data | `localStorage` key `plinko-wars-meta` |
+
+## 4. Game rules
+
+### 4.1 Run flow
+
+1. **Title screen.** Spend banked coins on permanent upgrades. Start a run.
+2. **Foe 1 to 3.** Fight. After each win: heal 8 HP, then open the shop.
+3. **Shop.** 4 random upgrades. Buy with coins. Continue to the next foe.
+4. **Boss (foe 4).** Beat it to win.
+5. **Run end.** Bank the coins. Return to the title screen.
+
+### 4.2 Combat
+
+- The player clicks to drop a ball. Mouse X sets the drop point.
+- A ball resolves when it reaches the slots (or after 25 seconds).
+- **Damage** = `round(slotValue × (1 + bumperHits × bumperBonus) × (1 + slotBonus))`.
+- On the boss, damage is also multiplied by `bossDamage`.
+- Each resolved ball also adds its **points** to coins (`coins` and `totalEarned`).
+- After each ball, if the foe is alive, the foe attacks 28 frames later.
+- **Foe damage** = `max(1, round(foe.damage × (1 + 0.5 × enrage)) − armor)`.
+- When balls run out and no ball or attack is pending, the foe is alive and the player is alive:
+  - The player gets a new volley of `ballsPerRound` balls.
+  - `enrage` goes up by 1.
+- The run ends at 0 player HP.
+
+### 4.3 Foes (`src/encounters.ts`)
+
+| Foe | HP | Damage | Boss |
+|-----|----|--------|------|
+| Slime | 16 | 2 | no |
+| Cave Bat | 26 | 3 | no |
+| Goblin | 38 | 3 | no |
+| The Pegmaster | 70 | 4 | yes |
+
+### 4.4 Board
+
+- A seeded random layout per foe: jittered pegs, bumpers, spinners, shuffled slot values.
+- Seed = `runSeed + encounterIndex`.
+- 7 slots. Each layout always has one `0` slot and one `10` slot.
+- **Boss hazards:**
+  - 5 bumpers that sway side to side.
+  - 2 spinners.
+  - The slot values reshuffle after every ball.
+- A stuck ball gets a random kick every 5 seconds. It resolves by force after 25 seconds.
+
+### 4.5 Shop upgrades (per run, `src/upgrades.ts`)
+
+| Item | Base price | Effect |
+|------|-----------|--------|
+| Bouncy Balls | 20 | +0.1 restitution (cap 0.95) |
+| Heavy Balls | 20 | ×1.5 ball density |
+| Extra Ball | 50 | +1 ball per volley |
+| Bumper Bonus | 35 | +0.5 to `bumperBonus` |
+| Jackpot Slots | 40 | +0.25 to `slotBonus` |
+| Boss Breaker | 45 | +0.5 to `bossDamage` |
+| Potion | 15 | Heal 20 HP |
+| Iron Armor | 40 | +1 armor |
+
+Price = `base × (1 + 0.25 × encounterIndex)`. Each shop shows 4 random items. Each item can be bought once per visit.
+
+### 4.6 Permanent upgrades (bought with the bank, `src/meta.ts`)
+
+| Item | Max level | Cost for next level | Effect per level |
+|------|-----------|---------------------|------------------|
+| Starting Ball | 3 | 50 × 2^level | +1 ball |
+| Starting Coins | 5 | 30 + 20 × level | +15 coins at run start |
+| Springy Start | 3 | 40 + 30 × level | +0.05 restitution |
+| Tough Hero | 4 | 40 + 25 × level | +5 max HP |
+| Lucky Slots | 3 | 60 + 40 × level | +10% slot bonus |
+
+### 4.7 Run end and bank
+
+- Bank gain = `totalEarned` (all coins earned, spent or not).
+- A win adds a bonus: `× 1.5`.
+- The save also keeps the best `totalEarned` and the win count.
+
+### 4.8 Controls
+
+| Phase | Mouse | Keyboard |
+|-------|-------|----------|
+| Playing | Move = aim. Click = drop. | none |
+| Shop | Click card = buy. Click button = next foe. | 1–4 buy. Enter or Space = next foe. |
+| Title | Click card = buy. Click button = start. | 1–5 buy. Enter or Space = start. |
+| Over / Victory | Click | Enter or Space |
+
+## 5. Architecture
+
+```
+src/
+  main.ts        Game state, input, fixed-step loop, flow transitions
+  board.ts       matter-js world: create, drop, step, resolve balls
+  layout.ts      Pure random board generator
+  encounters.ts  Foe table
+  upgrades.ts    Shop items, offers, slot-point formula
+  meta.ts        Permanent upgrades, buy, settle run
+  storage.ts     Load and save meta (validated JSON)
+  story.ts       Story panel: animation state and drawing
+  sprites.ts     Pixel grids, sprite cache, draw helper
+  render.ts      Board, HUD, overlays, cards, top-level draw
+  fx.ts          Particles, screen shake, WebAudio beeps
+  rng.ts         Seeded RNG (mulberry32), range, shuffle
+  config.ts      All constants
+  types.ts       Shared types
+```
+
+Key points:
+
+- **Fixed timestep.** The loop runs `tick()` at 60 Hz from an accumulator. Rendering runs once per frame.
+- **State.** `GameState` is read-only data. Transitions replace it with a spread copy. The matter-js board, `Fx`, `Story`, and the floater lists are mutable.
+- **Coordinates.** All board code uses board space (0–720). The story panel is 200px above it. Render uses `ctx.translate(0, STORY_H)`. Mouse Y is shifted by `STORY_H` for hit tests.
+- **Pure modules.** `rng`, `layout`, `upgrades`, `meta`, and `storage` parsing have no DOM or physics dependency (except `storage` using `localStorage`).
+
+## 6. Decisions and reasons
+
+| # | Decision | Reason |
+|---|----------|--------|
+| 1 | Core loop is plinko | Chosen by the product owner. |
+| 2 | Browser, canvas, TypeScript | Owner's choice. Fits the Solink TypeScript stack. |
+| 3 | matter-js for physics | Avoids hand-written collision code. |
+| 4 | Roguelite: 3 foes plus a boss | The owner asked for it. Keeps a run short. |
+| 5 | Score becomes coins | Owner picked it over a separate coin system. Simplest rule. |
+| 6 | Boss has an HP bar and hazards | Owner's choice. Hazards use moving bumpers and shuffled slots. |
+| 7 | Permanent unlocks from a bank | Owner's choice. Failure still gives progress. |
+| 8 | Slot value = attack damage | Owner's choice. Reuses the existing score formula. |
+| 9 | Foes attack after each ball. The player has HP. | Owner's choice. This replaced the old stage target score. |
+| 10 | Story goal: rescue a captive | Owner's choice. |
+| 11 | Pixel-art sprites drawn in code | Owner's choice. No asset pipeline. |
+| 12 | Out of balls gives a new volley and enrage, not a loss | AI choice. Keeps HP as the only fail state. Not confirmed by the owner. |
+| 13 | Bank gain uses all coins earned, not unspent coins | AI choice. Not confirmed by the owner. |
+| 14 | Win gives a ×1.5 bank bonus | AI choice. Not confirmed by the owner. |
+| 15 | Heal 8 HP after each foe | AI choice. A guess for balance. |
+| 16 | Spinners are static bodies that rotate each frame | AI choice. Simple. May clip fast balls. |
+| 17 | Seeded RNG for layout. `Math.random` for drop nudges. | Layout is reproducible per foe. Physics stays lively. |
+| 18 | No test framework yet | The build environment could not run `npm`. |
+
+## 7. Known risks and open items
+
+- **Never compiled.** Expect small type errors. `@types/matter-js` is `^0.19.0` but `matter-js` is `0.20.0`. Bump the types version if needed.
+- **Sprite grids.** Written by hand. A row of the wrong length will draw skewed. Check `sprites.ts`.
+- **Balance is unplayed.** The Goblin and the boss may be too hard or too easy.
+- **Spinner clipping.** Fast balls may pass through the thin static bars.
+- **Shop affordability.** A foe gives about 15–30 coins. Items cost 15–62. Expect one purchase per shop.
+- **Audio.** `AudioContext` starts on the first click. Errors are ignored.
+- **Storage.** `localStorage` can be blocked. The game then runs without saving.
+- **Canvas size.** 480×920 scales to the viewport height. On short screens the board is small.
+- **Victory screen.** The boss does not fade out in the victory scene (`drawVictoryScene` does not draw it).
+- **Compliance.** The repo is not a git repository yet. No Jira ticket or PR exists.
+
+## 8. Tuning constants
+
+| Constant | File | Effect |
+|----------|------|--------|
+| Foe `maxHp`, `damage` | `encounters.ts` | Difficulty curve |
+| `INITIAL_STATS` | `upgrades.ts` | Starting HP (40), balls (5), bounce |
+| `ENRAGE_STEP` | `config.ts` | Damage growth per volley |
+| `CLEAR_HEAL` | `config.ts` | Heal after each foe |
+| `ENEMY_ATTACK_DELAY_FRAMES` | `config.ts` | Time between ball and counterattack |
+| `SHOP_PRICE_GROWTH`, item `price` | `config.ts`, `upgrades.ts` | Shop economy |
+| `SLOT_VALUE_POOL` | `layout.ts` | Slot damage spread |
+| `BOSS_SWAY_AMPLITUDE`, `BOSS_SWAY_SPEED` | `config.ts` | Boss hazard strength |
+| `WIN_BANK_MULTIPLIER` | `config.ts` | Win bonus |
+| Meta `cost` functions | `meta.ts` | Unlock pace |
+
+## 9. Suggested next steps
+
+1. Compile, run, and play. Fix errors.
+2. Add Vitest. Cover `slotPoints`, `buyMeta`, `settleRun`, `applyMeta`, `generateLayout` (seed repeatability), and `loadMeta` (bad JSON).
+3. Add one Playwright test: start a run, drop balls, reach the shop.
+4. Tune the balance with several playthroughs.
+5. Replace static spinners with kinematic bodies if clipping shows up.
+6. Add a Jira ticket and put the project in a git repository (Solink rule: every PR links a ticket).
+7. Ideas for later: more foes, elites, a reroll in the shop, a sound toggle, touch controls.
+
+## 10. Environment notes
+
+- Built in a Strands Box. The box refused `gh`, `node`, and `npm`.
+- The project was written with file tools only. Nothing was installed or run.
+- To run tools inside a box later, add the node toolchain to the box profile and give read access to `~/.volta`. See the box profile docs.

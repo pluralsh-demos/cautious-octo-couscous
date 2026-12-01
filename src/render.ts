@@ -1,0 +1,258 @@
+import type { Board } from './board'
+import { BALL_R, BUMPER_R, DROP_Y, FLOOR_Y, H, SLOT_COUNT, SLOT_W, STORY_H, TOTAL_H, W } from './config'
+import { BOSS_ENCOUNTER, ENCOUNTERS } from './encounters'
+import type { Fx } from './fx'
+import { META_UPGRADES, metaLevel } from './meta'
+import { Story, drawStory } from './story'
+import type { FloatingText, GameState } from './types'
+
+const FONT = 'ui-monospace, Menlo, Consolas, monospace'
+const COLORS = {
+  bg: '#07061a',
+  peg: '#8ee7ff',
+  bumper: '#ff3df2',
+  spinner: '#ffb703',
+  ball: '#fdfdfd',
+  text: '#e9e7ff',
+  dim: '#7b78a8',
+  good: '#7CFC00',
+  bad: '#ff5d5d',
+  card: '#17143a',
+}
+
+export interface Rect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export const listCardRect = (index: number): Rect => ({ x: 40, y: 145 + index * 78, w: 400, h: 68 })
+export const buttonRect: Rect = { x: 40, y: 560, w: 400, h: 56 }
+
+export const hitRect = (rect: Rect, x: number, y: number): boolean =>
+  x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h
+
+const slotColor = (value: number): string => {
+  if (value >= 10) return '#ffd60a'
+  if (value >= 5) return '#ff7b00'
+  if (value >= 2) return '#4cc9f0'
+  if (value >= 1) return '#4361ee'
+  return '#3a3560'
+}
+
+const drawCircle = (ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, glow = 0): void => {
+  ctx.save()
+  ctx.fillStyle = color
+  ctx.shadowColor = color
+  ctx.shadowBlur = glow
+  ctx.beginPath()
+  ctx.arc(x, y, r, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
+}
+
+const drawText = (
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  size: number,
+  color: string,
+  align: CanvasTextAlign = 'left',
+): void => {
+  ctx.fillStyle = color
+  ctx.font = `bold ${size}px ${FONT}`
+  ctx.textAlign = align
+  ctx.fillText(text, x, y)
+}
+
+const drawCard = (
+  ctx: CanvasRenderingContext2D,
+  rect: Rect,
+  title: string,
+  description: string,
+  right: string,
+  rightColor: string,
+  isDimmed: boolean,
+): void => {
+  ctx.globalAlpha = isDimmed ? 0.45 : 1
+  ctx.fillStyle = COLORS.card
+  ctx.strokeStyle = COLORS.peg
+  ctx.lineWidth = 2
+  ctx.fillRect(rect.x, rect.y, rect.w, rect.h)
+  ctx.strokeRect(rect.x, rect.y, rect.w, rect.h)
+  drawText(ctx, title, rect.x + 16, rect.y + 28, 16, COLORS.text)
+  drawText(ctx, description, rect.x + 16, rect.y + 52, 12, COLORS.dim)
+  drawText(ctx, right, rect.x + rect.w - 16, rect.y + 28, 16, rightColor, 'right')
+  ctx.globalAlpha = 1
+}
+
+const drawButton = (ctx: CanvasRenderingContext2D, label: string): void => {
+  const r = buttonRect
+  ctx.fillStyle = COLORS.bumper
+  ctx.fillRect(r.x, r.y, r.w, r.h)
+  drawText(ctx, label, r.x + r.w / 2, r.y + 35, 20, COLORS.bg, 'center')
+}
+
+const drawBoard = (ctx: CanvasRenderingContext2D, board: Board): void => {
+  for (let i = 0; i < SLOT_COUNT; i++) {
+    const value = board.slotValues[i]
+    ctx.fillStyle = slotColor(value)
+    ctx.globalAlpha = 0.35
+    ctx.fillRect(i * SLOT_W, FLOOR_Y, SLOT_W, H - FLOOR_Y)
+    ctx.globalAlpha = 1
+    drawText(ctx, `x${value}`, i * SLOT_W + SLOT_W / 2, FLOOR_Y + 50, 16, slotColor(value), 'center')
+  }
+  ctx.fillStyle = COLORS.dim
+  for (let i = 1; i < SLOT_COUNT; i++) ctx.fillRect(i * SLOT_W - 2, FLOOR_Y, 4, 70)
+
+  for (const p of board.layout.pegs) drawCircle(ctx, p.x, p.y, p.r, COLORS.peg, 6)
+  for (const b of board.bumpers) {
+    drawCircle(ctx, b.body.position.x, b.body.position.y, BUMPER_R, COLORS.bumper, 22)
+    drawCircle(ctx, b.body.position.x, b.body.position.y, BUMPER_R * 0.45, '#ffd1fb')
+  }
+  for (const s of board.spinners) {
+    ctx.save()
+    ctx.translate(s.body.position.x, s.body.position.y)
+    ctx.rotate(s.body.angle)
+    ctx.fillStyle = COLORS.spinner
+    ctx.shadowColor = COLORS.spinner
+    ctx.shadowBlur = 12
+    ctx.fillRect(-35, -4, 70, 8)
+    ctx.restore()
+  }
+  for (const ball of board.balls) drawCircle(ctx, ball.position.x, ball.position.y, BALL_R, COLORS.ball, 14)
+}
+
+const drawHud = (ctx: CanvasRenderingContext2D, game: GameState): void => {
+  const encounter = ENCOUNTERS[game.encounter]
+  drawText(ctx, `FOE ${game.encounter + 1}/${ENCOUNTERS.length}`, 16, 26, 16, COLORS.text)
+  drawText(ctx, `COINS ${game.coins}`, W / 2, 26, 16, COLORS.spinner, 'center')
+  drawText(ctx, `BALLS ${game.ballsLeft}`, W - 16, 26, 16, COLORS.text, 'right')
+  const rage = game.enrage > 0 ? `   ENRAGE x${game.enrage}` : ''
+  drawText(ctx, `${encounter.name}${rage}`, W / 2, 46, 11, game.enrage > 0 ? COLORS.bad : COLORS.dim, 'center')
+}
+
+const drawAim = (ctx: CanvasRenderingContext2D, game: GameState): void => {
+  if (game.phase !== 'playing' || game.ballsLeft <= 0) return
+  ctx.save()
+  ctx.strokeStyle = COLORS.dim
+  ctx.setLineDash([4, 6])
+  ctx.beginPath()
+  ctx.moveTo(game.aimX, DROP_Y + 12)
+  ctx.lineTo(game.aimX, FLOOR_Y)
+  ctx.stroke()
+  ctx.restore()
+  ctx.globalAlpha = 0.6
+  drawCircle(ctx, game.aimX, DROP_Y, BALL_R, COLORS.ball)
+  ctx.globalAlpha = 1
+}
+
+const drawTitle = (ctx: CanvasRenderingContext2D, game: GameState): void => {
+  drawText(ctx, 'PLINKO WARS', W / 2, 62, 38, COLORS.bumper, 'center')
+  drawText(ctx, `Beat ${ENCOUNTERS.length - 1} foes. Defeat ${ENCOUNTERS[BOSS_ENCOUNTER].name}.`, W / 2, 90, 13, COLORS.dim, 'center')
+  const { bank, best, wins } = game.meta
+  drawText(ctx, `BANK ${bank}   BEST ${best}   WINS ${wins}`, W / 2, 124, 14, COLORS.spinner, 'center')
+  META_UPGRADES.forEach((upgrade, i) => {
+    const level = metaLevel(game.meta, upgrade.id)
+    const isMax = level >= upgrade.maxLevel
+    const cost = isMax ? 0 : upgrade.cost(level)
+    const canBuy = !isMax && bank >= cost
+    drawCard(
+      ctx,
+      listCardRect(i),
+      `${i + 1}. ${upgrade.name}  Lv ${level}/${upgrade.maxLevel}`,
+      upgrade.description,
+      isMax ? 'MAX' : `${cost}`,
+      canBuy ? COLORS.good : COLORS.bad,
+      isMax,
+    )
+  })
+  drawButton(ctx, 'START RUN')
+}
+
+const drawShop = (ctx: CanvasRenderingContext2D, game: GameState): void => {
+  drawText(ctx, `${ENCOUNTERS[game.encounter].name.toUpperCase()} DEFEATED`, W / 2, 66, 24, COLORS.good, 'center')
+  drawText(ctx, `COINS ${game.coins}   HP ${game.playerHp}/${game.stats.maxHp}`, W / 2, 102, 18, COLORS.spinner, 'center')
+  drawText(ctx, 'Buy upgrades (click or press 1-4)', W / 2, 126, 12, COLORS.dim, 'center')
+  game.offers.forEach((offer, i) => {
+    const canBuy = !offer.sold && game.coins >= offer.price
+    drawCard(
+      ctx,
+      listCardRect(i),
+      `${i + 1}. ${offer.upgrade.name}`,
+      offer.upgrade.description,
+      offer.sold ? 'SOLD' : `${offer.price}c`,
+      canBuy ? COLORS.good : COLORS.bad,
+      offer.sold,
+    )
+  })
+  const next = ENCOUNTERS[game.encounter + 1]
+  drawButton(ctx, next.isBoss ? `FACE ${next.name.toUpperCase()}` : `NEXT: ${next.name.toUpperCase()}`)
+}
+
+const drawRunEnd = (ctx: CanvasRenderingContext2D, game: GameState): void => {
+  const isWin = game.phase === 'victory'
+  const title = isWin ? 'VICTORY' : 'RUN OVER'
+  drawText(ctx, title, W / 2, 250, 40, isWin ? COLORS.good : COLORS.bumper, 'center')
+  if (!isWin) {
+    drawText(ctx, `Felled by ${ENCOUNTERS[game.encounter].name}`, W / 2, 300, 18, COLORS.text, 'center')
+  }
+  drawText(ctx, `Coins earned ${game.totalEarned}`, W / 2, 335, 18, COLORS.text, 'center')
+  drawText(ctx, `Banked +${game.bankGain}${isWin ? ' (win bonus)' : ''}`, W / 2, 370, 18, COLORS.spinner, 'center')
+  drawText(ctx, 'Click or press Enter to continue', W / 2, 450, 14, COLORS.dim, 'center')
+}
+
+const drawOverlay = (ctx: CanvasRenderingContext2D, game: GameState): void => {
+  if (game.phase === 'playing') return
+  ctx.fillStyle = 'rgba(7, 6, 26, 0.92)'
+  ctx.fillRect(0, 0, W, H)
+  if (game.phase === 'title') drawTitle(ctx, game)
+  else if (game.phase === 'shop') drawShop(ctx, game)
+  else drawRunEnd(ctx, game)
+}
+
+export const draw = (
+  ctx: CanvasRenderingContext2D,
+  game: GameState,
+  board: Board,
+  fx: Fx,
+  floaters: readonly FloatingText[],
+  story: Story,
+): void => {
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.fillStyle = COLORS.bg
+  ctx.fillRect(0, 0, W, TOTAL_H)
+
+  drawStory(ctx, game, story)
+
+  ctx.save()
+  ctx.translate(0, STORY_H)
+  ctx.beginPath()
+  ctx.rect(0, 0, W, H)
+  ctx.clip()
+
+  ctx.save()
+  ctx.translate((Math.random() - 0.5) * fx.shake, (Math.random() - 0.5) * fx.shake)
+  drawBoard(ctx, board)
+  drawAim(ctx, game)
+  for (const p of fx.particles) {
+    ctx.globalAlpha = Math.max(0, p.life)
+    drawCircle(ctx, p.x, p.y, 2.5, p.color)
+  }
+  ctx.globalAlpha = 1
+  for (const f of floaters) {
+    ctx.globalAlpha = Math.max(0, f.life)
+    drawText(ctx, f.text, f.x, f.y, 18, '#ffd60a', 'center')
+  }
+  ctx.globalAlpha = 1
+  ctx.restore()
+
+  drawHud(ctx, game)
+  drawOverlay(ctx, game)
+  ctx.restore()
+
+  ctx.fillStyle = COLORS.bumper
+  ctx.fillRect(0, STORY_H - 2, W, 2)
+}
