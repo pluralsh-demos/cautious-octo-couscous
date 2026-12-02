@@ -150,6 +150,7 @@ const playRun = (
         const x = bot.aim({ board, encounter, seed, stats, enemyHp, isBoss: foe.isBoss, rng })
         dropBall(board, Math.max(13, Math.min(W - 13, x)), stats)
         ballsLeft -= 1
+        pending.push(ENEMY_ATTACK_DELAY_FRAMES)
         log.ballsDropped += 1
         sinceDrop = 0
       }
@@ -164,7 +165,6 @@ const playRun = (
         log.coinsEarned += points
         enemyHp = Math.max(0, enemyHp - damage)
         if (foe.isBoss) board.slotValues = shuffle(Math.random, board.slotValues)
-        if (enemyHp > 0) pending.push(ENEMY_ATTACK_DELAY_FRAMES)
       }
 
       pending = pending.map((f) => f - 1)
