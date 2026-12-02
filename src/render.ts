@@ -1,9 +1,10 @@
 import { ballOwner, type Board, ZONE_GLOW_FRAMES } from './board'
-import { BALL_R, BUMPER_R, DROP_Y, FLOOR_Y, H, PEG_GLOW_FRAMES, SLOT_COUNT, SLOT_W, STORY_H, TOTAL_H, W } from './config'
+import { BALL_R, BUMPER_R, DROP_Y, FLOOR_Y, GATE_GLOW_FRAMES, GATE_THICKNESS, H, PEG_GLOW_FRAMES, SLOT_COUNT, SLOT_W, STORY_H, TOTAL_H, W } from './config'
 import { enemySlotValue } from './duel'
 import { BOSS_ENCOUNTER, ENCOUNTERS } from './encounters'
 import type { Fx } from './fx'
 import { META_UPGRADES, metaLevel } from './meta'
+import type { Gate, GateKind } from './layout'
 import { Story, drawStory } from './story'
 import type { FloatingText, GameState } from './types'
 import type { Zone, ZoneKind } from './zones'
@@ -70,6 +71,8 @@ const drawZone = (ctx: CanvasRenderingContext2D, zone: Zone, glowFrames: number)
   ctx.restore()
 }
 
+export const GATE_COLORS: Record<GateKind, string> = { split: '#7CFC00', charge: '#ffd60a' }
+
 export interface Rect {
   x: number
   y: number
@@ -118,6 +121,22 @@ const drawPeg = (
   ctx.globalAlpha = isGhost ? PEG_GHOST_ALPHA : 1
   drawCircle(ctx, x, y, r + glow * PEG_GLOW_GROWTH, glow > 0 ? COLORS.text : COLORS.peg, 6 + glow * PEG_GLOW_BLUR)
   ctx.globalAlpha = 1
+}
+
+const drawGate = (ctx: CanvasRenderingContext2D, gate: Gate, glowFrames: number): void => {
+  const glow = glowFrames / GATE_GLOW_FRAMES
+  ctx.save()
+  ctx.strokeStyle = GATE_COLORS[gate.kind]
+  ctx.shadowColor = GATE_COLORS[gate.kind]
+  ctx.shadowBlur = 8 + glow * 16
+  ctx.globalAlpha = 0.55 + glow * 0.45
+  ctx.lineWidth = GATE_THICKNESS / 2 + glow * 3
+  ctx.setLineDash(gate.kind === 'split' ? [6, 4] : [])
+  ctx.beginPath()
+  ctx.moveTo(gate.x1, gate.y1)
+  ctx.lineTo(gate.x2, gate.y2)
+  ctx.stroke()
+  ctx.restore()
 }
 
 export interface Camera {
@@ -184,6 +203,7 @@ const drawBoard = (ctx: CanvasRenderingContext2D, board: Board): void => {
   for (let i = 1; i < SLOT_COUNT; i++) ctx.fillRect(i * SLOT_W - 2, FLOOR_Y, 4, 70)
 
   board.layout.zones.forEach((zone, i) => drawZone(ctx, zone, board.zoneGlow.get(i) ?? 0))
+  board.layout.gates.forEach((g, i) => drawGate(ctx, g, board.gateGlow.get(i) ?? 0))
   board.layout.pegs.forEach((p, i) => drawPeg(ctx, p.x, p.y, p.r, board.pegGlow.get(i) ?? 0, board.pegGhost.has(i)))
   for (const b of board.bumpers) {
     drawCircle(ctx, b.body.position.x, b.body.position.y, BUMPER_R, COLORS.bumper, 22)

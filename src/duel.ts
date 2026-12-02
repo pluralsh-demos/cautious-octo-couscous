@@ -32,6 +32,10 @@ export interface Drop {
   readonly hits: number
   /** Power-zone damage multiplier the ball picked up (hero balls only). Defaults to 1. */
   readonly damageMultiplier?: number
+  /** Charge-gate passes (hero balls only). Each adds one bumper hit to the damage formula. Defaults to 0. */
+  readonly charges?: number
+  /** True for a split copy. Bonus balls score but never earn the foe a drop. */
+  readonly bonus?: boolean
 }
 
 export interface DropOutcome {
@@ -66,7 +70,7 @@ export const enemyHit = (foe: Encounter, enemyValue: number, enrage: number, arm
 export const previewDrop = (game: GameState, foe: Encounter, drop: Drop, slotValues: readonly number[]): DropOutcome => {
   const playerValue = slotValues[drop.slot]
   if (drop.owner === 'player') {
-    const { points, damage } = playerHit(playerValue, drop.hits, game.stats, foe.isBoss, drop.damageMultiplier ?? 1)
+    const { points, damage } = playerHit(playerValue, drop.hits + (drop.charges ?? 0), game.stats, foe.isBoss, drop.damageMultiplier ?? 1)
     return { owner: 'player', slot: drop.slot, value: playerValue, points, damage }
   }
   const value = enemySlotValue(playerValue)
@@ -94,6 +98,13 @@ export const resolveDrop = (
     outcome,
   }
 }
+
+/**
+ * The one rule for foe answers: only a hero ball the player actually dropped earns the foe a drop.
+ * Foe balls and split copies (bonus balls) never do, and neither does anything once the foe is dead.
+ */
+export const earnsFoeDrop = (game: GameState, drop: Drop): boolean =>
+  drop.owner === 'player' && !drop.bonus && game.enemyHp > 0
 
 /** Foe AI: aim above its best bin, with error that shrinks as `aim` grows. */
 export const pickEnemyDropX = (rng: Rng, slotValues: readonly number[], aim: number): number => {

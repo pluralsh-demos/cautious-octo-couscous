@@ -16,11 +16,11 @@ import {
   W,
 } from './config'
 import { ENCOUNTERS } from './encounters'
-import { DropOutcome, pickEnemyDropX, previewDrop, resolveDrop, tickQueue } from './duel'
+import { DropOutcome, earnsFoeDrop, pickEnemyDropX, previewDrop, resolveDrop, tickQueue } from './duel'
 import { Fx, pegHitPitch } from './fx'
 import { generateLayout } from './layout'
 import { applyMeta, buyMeta, META_UPGRADES, settleRun, startingRelics } from './meta'
-import { Camera, ZONE_STYLES, buttonRect, draw, hitRect, listCardRect } from './render'
+import { Camera, GATE_COLORS, ZONE_STYLES, buttonRect, draw, hitRect, listCardRect } from './render'
 import { createRng, shuffle } from './rng'
 import { loadMeta, saveMeta } from './storage'
 import { Story } from './story'
@@ -49,6 +49,11 @@ const newBoard = (encounter: number, runSeed: number): Board =>
     onZoneEnter: (zone, x, y) => {
       fx.burst(x, y, ZONE_STYLES[zone.kind].color, zone.kind === 'power' ? 12 : 6)
       fx.beep(ZONE_STYLES[zone.kind].pitch, 0.06)
+    },
+    onGateHit: (x, y, kind) => {
+      fx.burst(x, y, GATE_COLORS[kind], 12)
+      fx.beep(kind === 'split' ? 880 : 740, 0.1)
+      floaters.push({ x, y: y - 12, text: kind === 'split' ? 'SPLIT' : '+CHARGE', life: 1 })
     },
   })
 
@@ -179,8 +184,8 @@ const scoreBall = (ball: ResolvedBall): void => {
   if (ball.owner === 'player') playHeroHit(ball, resolved.outcome)
   else playFoeHit(ball, resolved.outcome)
   if (encounter.isBoss) board.slotValues = shuffle(Math.random, board.slotValues)
-  // Each hero ball earns the foe one drop of its own, a short beat later.
-  if (ball.owner === 'player' && game.enemyHp > 0) pendingDrops = [...pendingDrops, ENEMY_ATTACK_DELAY_FRAMES]
+  // Each dropped hero ball (not split copies) earns the foe one drop of its own, a short beat later.
+  if (earnsFoeDrop(game, ball)) pendingDrops = [...pendingDrops, ENEMY_ATTACK_DELAY_FRAMES]
 }
 
 const enemyDrop = (): void => {

@@ -16,8 +16,22 @@ export interface SpinnerSpec {
   speed: number
 }
 
+export type GateKind = 'split' | 'charge'
+
+/** A sensor line between two neighbouring pegs. A ball that passes through it gets the gate's effect once. */
+export interface Gate {
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+  kind: GateKind
+  /** Indices in `Layout.pegs` of the two pegs this gate spans (left, right). */
+  pegs: readonly [number, number]
+}
+
 export interface Layout {
   pegs: Circle[]
+  gates: Gate[]
   bumpers: Circle[]
   spinners: SpinnerSpec[]
   slotValues: number[]
@@ -38,6 +52,10 @@ const BOSS_BUMPER_COUNT = 5
 const BUMPER_MIN_Y = 200
 const BUMPER_MAX_Y = 500
 export const SLOT_VALUE_POOL = [0, 1, 1, 2, 2, 3, 5, 10]
+const GATE_COUNT = 2
+const GATE_KINDS: readonly GateKind[] = ['split', 'charge']
+const GATE_MAX_DY = 20
+const GATE_MAX_DX = PEG_COL_GAP + 2 * PEG_JITTER
 
 const dist = (a: { x: number; y: number }, b: { x: number; y: number }): number =>
   Math.hypot(a.x - b.x, a.y - b.y)
@@ -100,6 +118,27 @@ const rollSlotValues = (rng: Rng): number[] => {
   return shuffle(rng, [0, 10, ...picked])
 }
 
+// Neighbour pegs in one row, in array order. Each peg is used by at most one gate.
+const placeGates = (rng: Rng, pegs: readonly Circle[]): Gate[] => {
+  const pairs = pegs.slice(1).flatMap((b, i) => {
+    const a = pegs[i]
+    const isNeighbour = b.x > a.x && b.x - a.x <= GATE_MAX_DX && Math.abs(b.y - a.y) <= GATE_MAX_DY
+    return isNeighbour ? [i] : []
+  })
+  const used = new Set<number>()
+  const gates: Gate[] = []
+  for (const i of shuffle(rng, pairs)) {
+    if (gates.length >= GATE_COUNT) break
+    if (used.has(i) || used.has(i + 1)) continue
+    used.add(i)
+    used.add(i + 1)
+    const a = pegs[i]
+    const b = pegs[i + 1]
+    gates.push({ x1: a.x, y1: a.y, x2: b.x, y2: b.y, kind: GATE_KINDS[gates.length % GATE_KINDS.length], pegs: [i, i + 1] })
+  }
+  return gates
+}
+
 export const generateLayout = (rng: Rng, stage: number, isBoss: boolean): Layout => {
   const bumperCount = isBoss ? BOSS_BUMPER_COUNT : 2 + Math.min(3, Math.floor(stage / 2))
   const spinnerCount = isBoss || stage >= 3 ? 2 : 1
@@ -107,7 +146,8 @@ export const generateLayout = (rng: Rng, stage: number, isBoss: boolean): Layout
   const spinners = placeSpinners(rng, spinnerCount)
   const pegs = placePegs(rng, bumpers, spinners, isBoss ? BOSS_SWAY_AMPLITUDE : 0)
   const slotValues = rollSlotValues(rng)
-  // Zones draw from the RNG last, so pegs, bumpers, spinners and slots match older seeds.
+  // Gates roll after pegs and slots, and zones roll last, so pegs, bumpers, spinners and slots match older seeds.
+  const gates = placeGates(rng, pegs)
   const zones = placeZones(rng, zoneCountFor(stage, isBoss))
-  return { bumpers, spinners, pegs, slotValues, zones, sway: isBoss }
+  return { bumpers, spinners, pegs, gates, slotValues, zones, sway: isBoss }
 }

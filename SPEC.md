@@ -43,11 +43,12 @@ The plinko result drives the story. A ball that lands in a slot deals damage to 
 
 - The player clicks to drop a ball. Mouse X sets the drop point.
 - A ball resolves when it reaches the slots (or after 25 seconds).
-- **Damage** = `round(slotValue × (1 + bumperHits × bumperBonus) × (1 + slotBonus) × zoneMultiplier)`.
+- **Damage** = `round(slotValue × (1 + (bumperHits + charges) × bumperBonus) × (1 + slotBonus) × zoneMultiplier)`.
+- `charges` is the number of charge gates the hero ball passed (see 4.4). Charges add to bumper hits; the zone multiplier scales the whole result.
 - `zoneMultiplier` is the product of the power zones a hero ball entered, capped at ×2 (1 if none). See 4.4.
 - On the boss, damage is also multiplied by `bossDamage`.
 - Each resolved ball also adds its **points** to coins (`coins` and `totalEarned`).
-- After each hero ball, if the foe is alive, the foe drops its own (red) ball 28 frames later. Rules live in `src/duel.ts`.
+- After each hero ball the player dropped (not split copies), if the foe is alive, the foe drops its own (red) ball 28 frames later. Rules live in `src/duel.ts`.
 - **Foe aim.** The foe aims above the bin it values most. Drop error = `(1 − aim) × ENEMY_AIM_SPREAD` slot widths.
 - **Foe bin value** mirrors the hero's on the slot ladder `0, 1, 2, 3, 5, 10`: `0→10, 1→5, 2→3, 3→2, 5→1, 10→0`. Each slot shows both values.
 - **Foe damage** = `0` for a foe bin value of 0 (miss), else `max(1, round(foe.damage × foeBinValue × ENEMY_DROP_SCALE × (1 + 0.5 × enrage)) − armor)`. `ENEMY_DROP_SCALE` = 0.25, so a random bin averages about `foe.damage`.
@@ -78,7 +79,7 @@ The plinko result drives the story. A ball that lands in a slot deals damage to 
   - The slot values reshuffle after every ball.
 - **Zones (`src/zones.ts`):** seeded rectangles in the peg field (y 190–520). They never overlap.
   - Count: 1 at foe 1–2, 2 at foe 3. The boss gets 3.
-  - Zones use the layout RNG last, so pegs, bumpers, spinners and slots match the same seed without zones.
+  - Zones use the layout RNG last (after gates), so pegs, bumpers, spinners and slots match the same seed without zones.
   - Bad zone data never crashes the game: a malformed zone (or a bad zone count) is skipped with a console warning.
   - **Foe balls:** slow, boost and wind move foe balls too (zones are terrain). Power zones never raise foe damage and show no entry effect for foe balls.
 
@@ -88,6 +89,11 @@ The plinko result drives the story. A ball that lands in a slot deals damage to 
   | Boost | On entry, speed × 1.6 (capped at the max ball speed). |
   | Power | On first entry per hero ball, damage × 1.5. Different power zones stack, capped at ×2 per ball. |
   | Wind | ±0.35 horizontal velocity each frame inside. Arrow shows direction. |
+- **Gates:** 2 per layout (one `split`, one `charge`). Each is a matter-js sensor line between two neighbour pegs in one row. It stores the indices of those two pegs. A hero ball triggers each gate once. Gates ignore foe balls.
+  - `split` (green, dashed): the ball splits in two. The copy is a **bonus ball**: it keeps the bumper hits, charges, used gates and zone power multiplier, does not use a ball from the volley, and resolves (and deals damage, and earns coins) on its own. A bonus ball never earns the foe a drop (`earnsFoeDrop` in `duel.ts`).
+  - A ball and its split copies share one negative matter-js collision group, so they pass through each other.
+  - `charge` (gold): +1 charge. Each charge counts as one extra bumper hit in the damage formula, so it scales with `bumperBonus`.
+  - RNG order: pegs, slots, then gates, then zones last. Pegs, bumpers, spinners and slots match older seeds.
 - A stuck ball gets a random kick every 5 seconds. It resolves by force after 25 seconds.
 
 ### 4.5 Shop upgrades (per run, `src/upgrades.ts`)
@@ -185,6 +191,8 @@ Key points:
 | 20 | Hero and foe balls pass through each other | A foe ball should not be able to knock the hero's ball out of a good bin. |
 | 21 | Zones move foe balls, but power zones only empower hero balls | Zones read as board terrain, so both sides feel the same physics. Foe hits already scale to ×10 on the mirrored ladder; a power bonus on top would spike damage. |
 | 22 | Stacked power zones cap at ×2 per ball; bad zones are skipped, not thrown | Keeps boss layouts (3 zones) from producing runaway hits. A layout bug must not crash a run. |
+| 23 | Charge = extra bumper hit; power zones multiply; split copies never earn the foe a drop | Charge stays additive and upgrade-aware, the zone cap still bounds the result, and splitting can't double the foe's attacks. |
+| 24 | Gates affect hero balls only | Gates are a hero tool. Splitting or charging foe balls would make them a hazard to avoid instead. |
 
 ## 7. Known risks and open items
 
@@ -212,6 +220,7 @@ Key points:
 | `SHOP_PRICE_GROWTH`, item `price` | `config.ts`, `upgrades.ts` | Shop economy |
 | `SLOT_VALUE_POOL` | `layout.ts` | Slot damage spread |
 | `ZONE_*`, `BOSS_ZONE_COUNT` | `zones.ts` | Zone strength and count |
+| `GATE_COUNT`, `GATE_THICKNESS` | `layout.ts`, `config.ts` | Gates per layout and sensor width |
 | `BOSS_SWAY_AMPLITUDE`, `BOSS_SWAY_SPEED` | `config.ts` | Boss hazard strength |
 | `WIN_BANK_MULTIPLIER` | `config.ts` | Win bonus |
 | Meta `cost` functions | `meta.ts` | Unlock pace |

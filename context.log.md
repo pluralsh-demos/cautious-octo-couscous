@@ -11,7 +11,7 @@ Update the "Status" section and add a line to the "Log" section after each step.
 
 ## Status (2026-12-02 UTC)
 
-- Branch `feat/iterate-r1` integrates the round-1 idea winners on top of `dcc971a`. Done so far: enemy drops (v3), board zones (v2).
+- Branch `feat/iterate-r1` integrates the round-1 idea winners on top of `dcc971a`. Done so far: enemy drops (v3), board zones (v2), peg gates (v1 + v2/v3 grafts).
 
 - Initial commit `63c1869` exists. It holds the first code and `SPEC.md`.
 - Uncommitted work: edits to `SPEC.md`, `src/board.ts`, `src/config.ts`, `src/fx.ts`, `src/main.ts`, `src/render.ts`.
@@ -74,3 +74,4 @@ The cluster pulls the image without credentials, so the GHCR package must be pub
 - 2026-12-02: Wired deploy to plinko-wars.lab.pocs.plural.sh. Added the ServiceDeployment and ingress stack in plrl-eksdemo-mgmt.
 - 2026-12-02: Integrated enemy drops from `feat/enemy-drops-r1-v3` (pure `src/duel.ts`, mirrored foe bin values, per-foe aim). Added hero/foe collision filtering. Dropped the variant's Vitest suite. typecheck and build pass.
 - 2026-12-02: Integrated board zones from `feat/board-zones-r1-v2`. Bad zones are skipped instead of thrown, stacked power caps at x2, zone RNG draws stay last. Zones move foe balls; power only helps hero balls. Dropped Vitest. typecheck and build pass.
+- 2026-12-02: Integrated peg gates from `feat/peg-gates-r1-v1` (split, charge; addBall/decayGlow refactor). Grafted from v2/v3: split copies are bonus balls that never earn a foe drop (`earnsFoeDrop`), and a ball family shares a negative collision group. Gates are hero-only and store their peg indices. typecheck and build pass.
