@@ -1,1 +1,12 @@
 # Ideas and Experiments
+
+have powerups ups or relics that let you edit the pegs before droping your balls
+- move a peg a small or large distance
+- remove or add a peg
+- transform a peg into a windmill or  sticky or gravity well or super bounce
+
+Add special zones to the board 
+
+Add gates between pegs that do something unique to the ball
+
+have the enemies or boss do damage by dropping ball(s) onto the board too. the damage they do is the opposite of the players 0 for the player = 10x for the enemies
