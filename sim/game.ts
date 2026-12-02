@@ -1,14 +1,16 @@
 // Headless run loop. Mirrors the combat and flow rules in src/main.ts (tick, scoreBall,
-// enemyAttack, checkEncounterEnd, openShop, buyOffer) without DOM, fx, or story.
-// Physics, layout, upgrades, and meta come straight from src/, so those never drift.
-// If you change the rules in src/main.ts, change them here too.
-import { Board, createBoard, dropBall, stepBoard } from '../src/board'
-import { ENEMY_ATTACK_DELAY_FRAMES, W } from '../src/config'
+// enemyDrop, countDropTowardEnrage, checkEncounterEnd, openShop, buyOffer) without DOM, fx, or story.
+// Physics (gates, zones, foe balls), layout, hit formulas (duel.ts), upgrades, and meta come
+// straight from src/, so those never drift. If you change the rules in src/main.ts, change them here too.
+// Not modeled: peg-edit tools (the bots never use them) and kill-shot slow-mo (cosmetic).
+import { Board, createBoard, dropBall, heroBallsInPlay, stepBoard } from '../src/board'
+import { ENEMY_ATTACK_DELAY_FRAMES, MAX_BALLS_IN_PLAY, W } from '../src/config'
+import { enemyHit, enemySlotValue, pickEnemyDropX, playerHit, tickQueue } from '../src/duel'
 import { generateLayout } from '../src/layout'
 import { applyMeta, startingRelics } from '../src/meta'
 import { createRng, shuffle, type Rng } from '../src/rng'
 import type { MetaState, RunStats } from '../src/types'
-import { UPGRADES, slotPoints } from '../src/upgrades'
+import { INITIAL_STATS, UPGRADES } from '../src/upgrades'
 import type { SimParams } from './params'
 
 export interface Offer {
@@ -48,7 +50,8 @@ export interface FightLog {
   foe: string
   won: boolean
   ballsDropped: number
-  volleys: number
+  /** Times the foe enraged. */
+  enrages: number
   hpStart: number
   hpEnd: number
   damageTaken: number
@@ -71,10 +74,12 @@ export interface RunLog {
 
 const MAX_FRAMES_PER_FIGHT = 60 * 60 * 20
 
-/** Frames to wait between drops. 0 waits for the previous ball to land (a careful player). */
 export interface RunOptions {
+  /** Min frames between clicks. The bot also waits while MAX_BALLS_IN_PLAY hero balls are on the board. */
   dropGapFrames?: number
 }
+
+export const DEFAULT_DROP_GAP_FRAMES = 20
 
 export const simulateRun = (
   bot: Bot,
@@ -88,7 +93,7 @@ export const simulateRun = (
   const realRandom = Math.random
   Math.random = createRng(seed ^ 0x85ebca6b)
   try {
-    return playRun(bot, params, meta, seed, rng, options.dropGapFrames ?? 0)
+    return playRun(bot, params, meta, seed, rng, options.dropGapFrames ?? DEFAULT_DROP_GAP_FRAMES)
   } finally {
     Math.random = realRandom
   }
@@ -127,15 +132,16 @@ const playRun = (
     const layout = generateLayout(createRng(seed + encounter), encounter + 1, foe.isBoss)
     const board = createBoard(layout, { onBumperHit: () => {}, onPegHit: () => {} })
     let enemyHp = foe.maxHp
-    let ballsLeft = stats.ballsPerRound
+    let ballsTillEnrage = stats.ballsPerEnrage
     let enrage = 0
     let pending: number[] = []
     let sinceDrop = Infinity
+    const tuning = { enrageStep: params.enrageStep, dropScale: params.enemyDropScale }
     const log: FightLog = {
       foe: foe.name,
       won: false,
       ballsDropped: 0,
-      volleys: 1,
+      enrages: 0,
       hpStart: playerHp,
       hpEnd: playerHp,
       damageTaken: 0,
@@ -145,47 +151,53 @@ const playRun = (
     fights.push(log)
 
     while (true) {
-      const canDrop = ballsLeft > 0 && (dropGap > 0 ? sinceDrop >= dropGap : board.balls.length === 0)
-      if (canDrop) {
+      // handleClick: drop while fewer than MAX_BALLS_IN_PLAY hero balls are on the board.
+      if (sinceDrop >= dropGap && heroBallsInPlay(board) < MAX_BALLS_IN_PLAY) {
         const x = bot.aim({ board, encounter, seed, stats, enemyHp, isBoss: foe.isBoss, rng })
         dropBall(board, Math.max(13, Math.min(W - 13, x)), stats)
-        ballsLeft -= 1
-        pending.push(ENEMY_ATTACK_DELAY_FRAMES)
         log.ballsDropped += 1
         sinceDrop = 0
+        // countDropTowardEnrage
+        if (ballsTillEnrage > 1) ballsTillEnrage -= 1
+        else {
+          ballsTillEnrage = stats.ballsPerEnrage
+          enrage += 1
+          log.enrages += 1
+        }
+        pending.push(ENEMY_ATTACK_DELAY_FRAMES)
       }
       sinceDrop += 1
       log.frames += 1
 
+      // scoreBall
       for (const ball of stepBoard(board)) {
-        const points = slotPoints(board.slotValues[ball.slot], ball.hits, stats)
-        const damage = foe.isBoss ? Math.round(points * stats.bossDamage) : points
-        coins += points
-        totalEarned += points
-        log.coinsEarned += points
-        enemyHp = Math.max(0, enemyHp - damage)
+        const playerValue = board.slotValues[ball.slot]
+        if (ball.owner === 'player') {
+          const { points, damage } = playerHit(playerValue, ball.hits + ball.charges, stats, foe.isBoss, ball.damageMultiplier)
+          coins += points
+          totalEarned += points
+          log.coinsEarned += points
+          enemyHp = Math.max(0, enemyHp - damage)
+        } else {
+          const hit = enemyHit(foe, enemySlotValue(playerValue), enrage, stats.armor, tuning)
+          playerHp = Math.max(0, playerHp - hit)
+          log.damageTaken += hit
+        }
         if (foe.isBoss) board.slotValues = shuffle(Math.random, board.slotValues)
       }
 
-      pending = pending.map((f) => f - 1)
-      const due = pending.filter((f) => f <= 0).length
-      pending = pending.filter((f) => f > 0)
-      for (let i = 0; i < due && enemyHp > 0 && playerHp > 0; i++) {
-        const raw = Math.round(foe.damage * (1 + params.enrageStep * enrage))
-        const hit = Math.max(1, raw - stats.armor)
-        playerHp = Math.max(0, playerHp - hit)
-        log.damageTaken += hit
+      // runEnemyDrops
+      const ticked = tickQueue(pending)
+      pending = ticked.queue
+      for (let i = 0; i < ticked.due && enemyHp > 0 && playerHp > 0; i++) {
+        dropBall(board, pickEnemyDropX(Math.random, board.slotValues, foe.aim), INITIAL_STATS, 'enemy')
       }
 
+      // checkEncounterEnd
       log.hpEnd = playerHp
       if (playerHp <= 0) return finish(false, encounter)
       if (enemyHp <= 0) break
       if (log.frames > MAX_FRAMES_PER_FIGHT) return finish(false, encounter)
-      if (ballsLeft === 0 && board.balls.length === 0 && pending.length === 0) {
-        ballsLeft = stats.ballsPerRound
-        enrage += 1
-        log.volleys += 1
-      }
     }
 
     log.won = true

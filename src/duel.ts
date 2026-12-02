@@ -61,9 +61,22 @@ export const playerHit = (
 }
 
 /** A 0-value foe bin is a miss. Any other hit deals at least 1 after armor. */
-export const enemyHit = (foe: Encounter, enemyValue: number, enrage: number, armor: number): number => {
+export interface FoeTuning {
+  readonly enrageStep: number
+  readonly dropScale: number
+}
+
+export const DEFAULT_FOE_TUNING: FoeTuning = { enrageStep: ENRAGE_STEP, dropScale: ENEMY_DROP_SCALE }
+
+export const enemyHit = (
+  foe: Pick<Encounter, 'damage'>,
+  enemyValue: number,
+  enrage: number,
+  armor: number,
+  tuning: FoeTuning = DEFAULT_FOE_TUNING,
+): number => {
   if (enemyValue <= 0) return 0
-  const raw = Math.round(foe.damage * enemyValue * ENEMY_DROP_SCALE * (1 + ENRAGE_STEP * enrage))
+  const raw = Math.round(foe.damage * enemyValue * tuning.dropScale * (1 + tuning.enrageStep * enrage))
   return Math.max(1, raw - armor)
 }
 

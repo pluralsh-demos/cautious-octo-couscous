@@ -1,8 +1,9 @@
 // AI players. A bot is an aim policy plus a shop policy.
+import type Matter from 'matter-js'
 import { Board, createBoard, dropBall, stepBoard } from '../src/board'
 import { BALL_R, W } from '../src/config'
 import type { RunStats } from '../src/types'
-import { slotPoints } from '../src/upgrades'
+import { playerHit } from '../src/duel'
 import type { AimView, Bot, ShopView } from './game'
 
 type AimPolicy = (view: AimView) => number
@@ -52,21 +53,27 @@ const scoutBoard = (live: Board, stats: RunStats, isBoss: boolean): ScoutResult 
       })
       dropped += 1
     }
-    const before = scratch.balls
-    const resolved = stepBoard(scratch)
-    if (resolved.length > 0) {
-      const alive = new Set(scratch.balls)
-      const gone = before.filter((b) => !alive.has(b))
-      gone.forEach((ball, k) => {
-        const r = resolved[k]
-        const value = isBoss ? meanSlot : live.slotValues[r.slot]
-        totals[origin.get(ball.id)!] += slotPoints(value, r.hits, stats)
-      })
+    for (const r of stepBoard(scratch)) {
+      const column = origin.get(r.id)
+      if (column === undefined) continue
+      const value = isBoss ? meanSlot : live.slotValues[r.slot]
+      // Boss damage scaling is the same for every column, so it does not change the ranking.
+      totals[column] += playerHit(value, r.hits + r.charges, stats, false, r.damageMultiplier).points
+    }
+    // Split copies credit the column of the nearest tracked ball (the copy spawns on its parent).
+    for (const ball of scratch.balls) {
+      if (origin.has(ball.id)) continue
+      const parent = scratch.balls
+        .filter((b) => b !== ball && origin.has(b.id))
+        .reduce<Matter.Body | undefined>((best, b) => (!best || dist(b, ball) < dist(best, ball) ? b : best), undefined)
+      if (parent) origin.set(ball.id, origin.get(parent.id)!)
     }
     if (dropped >= SCOUT_SAMPLES && scratch.balls.length === 0) break
   }
   return { xs, expected: totals.map((t) => t / SCOUT_SAMPLES) }
 }
+
+const dist = (a: Matter.Body, b: Matter.Body): number => Math.hypot(a.position.x - b.position.x, a.position.y - b.position.y)
 
 const statsKey = (s: RunStats): string => `${s.ballRestitution}|${s.ballDensity}|${s.bumperBonus}|${s.slotBonus}`
 
@@ -106,10 +113,10 @@ const shopRandom = (seedSalt: number): ShopPolicy => {
   }
 }
 
-/** Fixed item ranking. Buys a potion first when HP is low. */
+/** Fixed item ranking. Buys a potion first when HP is low. Skips unranked items (peg tools: bots never use them). */
 const GREEDY_RANK = ['extra', 'jackpot', 'bumper', 'armor', 'breaker', 'bouncy', 'heavy', 'potion']
 const shopGreedy: ShopPolicy = (view) => {
-  const options = affordable(view)
+  const options = affordable(view).filter((i) => GREEDY_RANK.includes(view.offers[i].id))
   const potion = options.find((i) => view.offers[i].id === 'potion')
   if (potion !== undefined && view.playerHp < view.stats.maxHp * 0.5) return potion
   const ranked = [...options].sort(

@@ -7,10 +7,10 @@ export const META_UPGRADES: readonly MetaUpgrade[] = [
   {
     id: 'ball',
     name: 'Starting Ball',
-    description: '+1 ball in every stage, every run.',
+    description: '+1 ball before each enrage, every run.',
     maxLevel: 3,
     cost: (level) => 50 * 2 ** level,
-    apply: (s, level) => ({ ...s, ballsPerRound: s.ballsPerRound + level }),
+    apply: (s, level) => ({ ...s, ballsPerEnrage: s.ballsPerEnrage + level }),
   },
   {
     id: 'relic',

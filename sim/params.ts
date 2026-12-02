@@ -1,6 +1,6 @@
 // Tunable knobs for the headless simulator. Defaults mirror the game's constants,
 // so a run with no overrides plays the shipped balance.
-import { CLEAR_HEAL, ENRAGE_STEP, SHOP_OFFER_COUNT, SHOP_PRICE_GROWTH, WIN_BANK_MULTIPLIER } from '../src/config'
+import { CLEAR_HEAL, ENEMY_DROP_SCALE, ENRAGE_STEP, SHOP_OFFER_COUNT, SHOP_PRICE_GROWTH, WIN_BANK_MULTIPLIER } from '../src/config'
 import { ENCOUNTERS } from '../src/encounters'
 import type { RunStats } from '../src/types'
 import { INITIAL_STATS, UPGRADES } from '../src/upgrades'
@@ -10,12 +10,16 @@ export interface FoeParams {
   maxHp: number
   damage: number
   isBoss: boolean
+  /** Foe drop aim, 0..1. */
+  aim: number
 }
 
 export interface SimParams {
   foes: FoeParams[]
   initialStats: RunStats
   enrageStep: number
+  /** Foe hit = foe.damage × foe bin value × enemyDropScale × enrage factor. */
+  enemyDropScale: number
   clearHeal: number
   shopPriceGrowth: number
   shopOfferCount: number
@@ -25,9 +29,10 @@ export interface SimParams {
 }
 
 export const defaultParams = (): SimParams => ({
-  foes: ENCOUNTERS.map((e) => ({ name: e.name, maxHp: e.maxHp, damage: e.damage, isBoss: e.isBoss })),
+  foes: ENCOUNTERS.map((e) => ({ name: e.name, maxHp: e.maxHp, damage: e.damage, isBoss: e.isBoss, aim: e.aim })),
   initialStats: { ...INITIAL_STATS },
   enrageStep: ENRAGE_STEP,
+  enemyDropScale: ENEMY_DROP_SCALE,
   clearHeal: CLEAR_HEAL,
   shopPriceGrowth: SHOP_PRICE_GROWTH,
   shopOfferCount: SHOP_OFFER_COUNT,

@@ -105,6 +105,8 @@ export interface BoardEvents {
 }
 
 export interface ResolvedBall {
+  /** matter-js body id of the ball. */
+  id: number
   x: number
   y: number
   slot: number
@@ -442,6 +444,10 @@ const stepPhysics = (board: Board): void => {
 
 export const ballOwner = (board: Board, ball: Matter.Body): Side => board.owners.get(ball.id) ?? 'player'
 
+/** Hero balls the player dropped that are still on the board. Split copies and foe balls do not count. */
+export const heroBallsInPlay = (board: Board): number =>
+  board.balls.filter((ball) => ballOwner(board, ball) === 'player' && !board.bonusBalls.has(ball.id)).length
+
 export const ZONE_GLOW_FRAMES = 20
 
 const applyZones = (board: Board, ball: Matter.Body): void => {
@@ -466,6 +472,7 @@ const damageMultiplierOf = (board: Board, ball: Matter.Body): number =>
   board.zoneState.get(ball.id)?.damageMultiplier ?? 1
 
 const resolvedBall = (board: Board, ball: Matter.Body, y: number): ResolvedBall => ({
+  id: ball.id,
   x: ball.position.x,
   y,
   slot: slotIndexAt(ball.position.x),

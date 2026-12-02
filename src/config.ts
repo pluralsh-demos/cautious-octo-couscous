@@ -32,10 +32,12 @@ export const BOSS_SWAY_AMPLITUDE = 30
 export const BOSS_SWAY_SPEED = 0.03
 
 export const ENEMY_ATTACK_DELAY_FRAMES = 28
+// Most hero balls (not split copies) on the board at once. The player can drop again as soon as one lands.
+export const MAX_BALLS_IN_PLAY = 5
 export const ENRAGE_STEP = 0.5
 export const CLEAR_HEAL = 8
 // Enemy drops (src/duel.ts). Enemy hit = foe.damage × enemy bin value × ENEMY_DROP_SCALE.
-export const ENEMY_DROP_SCALE = 0.25
+export const ENEMY_DROP_SCALE = 0.21
 // Max drop-point error, in slot widths, for a foe with aim 0.
 export const ENEMY_AIM_SPREAD = 3.5
 

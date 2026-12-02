@@ -4,7 +4,7 @@ import { Rng, shuffle } from './rng'
 import type { PegToolId, RunStats, ShopOffer, Upgrade } from './types'
 
 export const INITIAL_STATS: RunStats = {
-  ballsPerRound: 5,
+  ballsPerEnrage: 5,
   ballRestitution: 0.5,
   ballDensity: 1,
   bumperBonus: 0.25,
@@ -60,9 +60,9 @@ export const UPGRADES: readonly Upgrade[] = [
   {
     id: 'extra',
     name: 'Extra Ball',
-    description: '+1 ball in each volley.',
+    description: '+1 ball before each enrage.',
     price: 50,
-    apply: (s) => ({ ...s, ballsPerRound: s.ballsPerRound + 1 }),
+    apply: (s) => ({ ...s, ballsPerEnrage: s.ballsPerEnrage + 1 }),
   },
   {
     id: 'bumper',

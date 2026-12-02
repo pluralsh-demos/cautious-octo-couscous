@@ -16,7 +16,7 @@ npm run sim -- batch --set foes.2.damage=2 --set clearHeal=12 --meta hp=2
 ## How it works
 
 - `game.ts` runs a whole run with no DOM. It uses the real `board.ts` (matter-js), `layout.ts`, `upgrades.ts`, and `meta.ts`.
-  The combat and flow rules are **copied** from `src/main.ts`. If you change those rules, change `game.ts` too.
+  Hit formulas come from `duel.ts`, and foe balls, gates and zones from `board.ts`. The click, enrage and foe-drop flow is **copied** from `src/main.ts`. If you change that flow, change `game.ts` too. Peg tools are not modeled.
 - `Math.random` is seeded per run, so a seed always plays the same game. Every command uses the same seeds,
   so comparisons between settings are paired (less noise).
 - `params.ts` holds the knobs. Defaults are read from `src/`, so no `--set` means the shipped balance.
@@ -39,9 +39,9 @@ A bot is `aim+shop`.
 | `greedy` | Fixed ranking, potion when below half HP. |
 | `force:<id>` | Buys only that item. Used by `items`. |
 
-Each bot waits for a ball to land before the next drop. `--gap <frames>` makes it spam-drop instead.
+Each bot clicks every `--gap` frames (default 20) while fewer than `MAX_BALLS_IN_PLAY` hero balls are on the board. Bots never use peg tools, and the greedy shop never buys them.
 
 ## Reading the report
 
 `reach%` = share of runs that got to this foe. `clear%` = share of those that beat it. `hpIn/hpOut` = HP at
-start and (on a win) end of the fight. `volley` > 1 means the foe enraged. `± ` on win% is a 95% interval.
+start and (on a win) end of the fight. `enrage` = times the foe enraged. `± ` on win% is a 95% interval.

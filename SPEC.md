@@ -42,6 +42,7 @@ The plinko result drives the story. A ball that lands in a slot deals damage to 
 ### 4.2 Combat
 
 - The player clicks to drop a ball. Mouse X sets the drop point.
+- At most `MAX_BALLS_IN_PLAY` (5) hero balls the player dropped can be on the board at once. Split copies and foe balls do not count. The player can drop again as soon as one lands. The HUD shows `MAX 5 BALLS IN PLAY` (red while full) and hides the aim ghost while full.
 - A ball resolves when it reaches the slots (or after 25 seconds).
 - **Damage** = `round(slotValue × (1 + (bumperHits + charges) × bumperBonus) × (1 + slotBonus) × zoneMultiplier)`.
 - `charges` is the number of charge gates the hero ball passed (see 4.4). Charges add to bumper hits; the zone multiplier scales the whole result.
@@ -51,12 +52,10 @@ The plinko result drives the story. A ball that lands in a slot deals damage to 
 - Each time the player drops a hero ball (not split copies), the foe drops its own (red) ball 28 frames later. It does not wait for the hero ball to land. The foe skips the drop if either side is dead by then. Rules live in `src/duel.ts`.
 - **Foe aim.** The foe aims above the bin it values most. Drop error = `(1 − aim) × ENEMY_AIM_SPREAD` slot widths.
 - **Foe bin value** mirrors the hero's on the slot ladder `0, 1, 2, 3, 5, 10`: `0→10, 1→5, 2→3, 3→2, 5→1, 10→0`. Each slot shows both values.
-- **Foe damage** = `0` for a foe bin value of 0 (miss), else `max(1, round(foe.damage × foeBinValue × ENEMY_DROP_SCALE × (1 + 0.5 × enrage)) − armor)`. `ENEMY_DROP_SCALE` = 0.25, so a random bin averages about `foe.damage`.
+- **Foe damage** = `0` for a foe bin value of 0 (miss), else `max(1, round(foe.damage × foeBinValue × ENEMY_DROP_SCALE × (1 + 0.5 × enrage)) − armor)`. `ENEMY_DROP_SCALE` = 0.21, so a random bin averages about 0.85 × `foe.damage`.
 - Foe balls earn no coins and ignore hero upgrades (they use `INITIAL_STATS` physics). The boss reshuffles slots after every ball, either side.
 - Hero balls and foe balls do not collide with each other (matter-js collision categories). Each side's balls still collide with the board and with their own side.
-- When balls run out and no ball or attack is pending, the foe is alive and the player is alive:
-  - The player gets a new volley of `ballsPerRound` balls.
-  - `enrage` goes up by 1.
+- **Enrage.** Balls never run out. Each click counts down `ballsTillEnrage` (HUD: `X BALLS TILL ENRAGED`, starts at `ballsPerEnrage` = 5). The drop that takes it to 0 raises `enrage` by 1 and resets the count to `ballsPerEnrage`. Split copies do not count.
 - The run ends at 0 player HP.
 
 ### 4.3 Foes (`src/encounters.ts`)
@@ -90,7 +89,7 @@ The plinko result drives the story. A ball that lands in a slot deals damage to 
   | Power | On first entry per hero ball, damage × 1.5. Different power zones stack, capped at ×2 per ball. |
   | Wind | ±0.35 horizontal velocity each frame inside. Arrow shows direction. |
 - **Gates:** 2 per layout (one `split`, one `charge`). Each is a matter-js sensor line between two neighbour pegs in one row. It stores the indices of those two pegs. A hero ball triggers each gate once. Gates ignore foe balls.
-  - `split` (green, dashed): the ball splits in two. The copy is a **bonus ball**: it keeps the bumper hits, charges, used gates and zone power multiplier, does not use a ball from the volley, and resolves (and deals damage, and earns coins) on its own. A bonus ball never earns the foe a drop (`earnsFoeDrop` in `duel.ts`).
+  - `split` (green, dashed): the ball splits in two. The copy is a **bonus ball**: it keeps the bumper hits, charges, used gates and zone power multiplier, does not count toward the in-play cap or the enrage countdown, and resolves (and deals damage, and earns coins) on its own. A bonus ball never earns the foe a drop: foe drops come from clicks only.
   - A ball and its split copies share one negative matter-js collision group, so they pass through each other.
   - `charge` (gold): +1 charge. Each charge counts as one extra bumper hit in the damage formula, so it scales with `bumperBonus`.
   - RNG order: pegs, slots, then gates, then zones last. Pegs, bumpers, spinners and slots match older seeds.
@@ -102,7 +101,7 @@ The plinko result drives the story. A ball that lands in a slot deals damage to 
 |------|-----------|--------|
 | Bouncy Balls | 20 | +0.1 restitution (cap 0.95) |
 | Heavy Balls | 20 | ×1.5 ball density |
-| Extra Ball | 50 | +1 ball per volley |
+| Extra Ball | 50 | +1 to `ballsPerEnrage` (one more drop before each enrage) |
 | Bumper Bonus | 35 | +0.5 to `bumperBonus` |
 | Jackpot Slots | 40 | +0.25 to `slotBonus` |
 | Boss Breaker | 45 | +0.5 to `bossDamage` |
@@ -125,7 +124,7 @@ Price = `base × (1 + 0.25 × encounterIndex)`. Each shop shows 4 random items. 
 
 | Item | Max level | Cost for next level | Effect per level |
 |------|-----------|---------------------|------------------|
-| Starting Ball | 3 | 50 × 2^level | +1 ball |
+| Starting Ball | 3 | 50 × 2^level | +1 to `ballsPerEnrage` |
 | Starting Relic | 3 | 50 + 50 × level | +1 free random shop upgrade at run start (no potions) |
 | Springy Start | 3 | 40 + 30 × level | +0.05 restitution |
 | Tough Hero | 4 | 40 + 25 × level | +5 max HP |
@@ -220,7 +219,7 @@ Key points:
 | 9 | Foes attack after each ball. The player has HP. | Owner's choice. This replaced the old stage target score. |
 | 10 | Story goal: rescue a captive | Owner's choice. |
 | 11 | Pixel-art sprites drawn in code | Owner's choice. No asset pipeline. |
-| 12 | Out of balls gives a new volley and enrage, not a loss | AI choice. Keeps HP as the only fail state. Not confirmed by the owner. |
+| 12 | No volleys: max 5 hero balls in play, and the foe enrages every `ballsPerEnrage` drops | Owner's choice (2026-12-02). Replaced the old "out of balls gives a new volley and enrage" rule. HP stays the only fail state. |
 | 13 | Bank gain uses all coins earned, not unspent coins | AI choice. Not confirmed by the owner. |
 | 14 | Win gives a ×1.5 bank bonus | AI choice. Not confirmed by the owner. |
 | 15 | Heal 8 HP after each foe | AI choice. A guess for balance. |
@@ -237,6 +236,8 @@ Key points:
 | 26 | Peg tools are per-foe charges from shop relics, not a new phase | AI choice. Reuses the shop, the upgrade `apply` and Starting Relic. Not confirmed by the owner. |
 | 27 | Gravity well pull lowered to 1.0× board gravity | 1.6 (really ~2.5× board gravity, because the old formula ignored `GRAVITY_Y`) made a well next to the x10 slot too strong. |
 | 28 | Edits keep one ball width of passage, and keep gates and zones intact | Grafted v2's passage check so no edit can trap a ball. Gates follow their pegs instead of floating free. |
+| 29 | Foe drops 28 frames after each click, not after the hero ball lands | Owner's choice (2026-12-02). Both sides' balls fall together. |
+| 30 | `ENEMY_DROP_SCALE` 0.25 → 0.21 | Owner asked for a ~10% fresh-save win rate. Sim (scout+greedy, 600 runs × 2 seed sets) gave 10.7% and 11.5%. 0.25 gave 5.3%. |
 
 ## 7. Known risks and open items
 
@@ -256,8 +257,9 @@ Key points:
 | Constant | File | Effect |
 |----------|------|--------|
 | Foe `maxHp`, `damage` | `encounters.ts` | Difficulty curve |
-| `INITIAL_STATS` | `upgrades.ts` | Starting HP (40), balls (5), bounce |
-| `ENRAGE_STEP` | `config.ts` | Damage growth per volley |
+| `INITIAL_STATS` | `upgrades.ts` | Starting HP (40), balls per enrage (5), bounce |
+| `ENRAGE_STEP` | `config.ts` | Foe damage growth per enrage |
+| `MAX_BALLS_IN_PLAY` | `config.ts` | Hero balls allowed on the board at once |
 | `CLEAR_HEAL` | `config.ts` | Heal after each foe |
 | `ENEMY_ATTACK_DELAY_FRAMES` | `config.ts` | Time between a player drop and the foe's answering drop |
 | `ENEMY_DROP_SCALE`, `ENEMY_AIM_SPREAD`, foe `aim` | `config.ts`, `encounters.ts` | Foe drop damage and accuracy |

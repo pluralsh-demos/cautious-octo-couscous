@@ -1,7 +1,8 @@
 export type Side = 'player' | 'enemy'
 
 export interface RunStats {
-  readonly ballsPerRound: number
+  /** Balls the hero drops before the foe enrages. The count resets after each enrage. */
+  readonly ballsPerEnrage: number
   readonly ballRestitution: number
   readonly ballDensity: number
   readonly bumperBonus: number
@@ -78,7 +79,8 @@ export interface GameState {
   readonly enrage: number
   readonly coins: number
   readonly totalEarned: number
-  readonly ballsLeft: number
+  /** Drops left before the next enrage. */
+  readonly ballsTillEnrage: number
   readonly stats: RunStats
   readonly offers: readonly ShopOffer[]
   readonly meta: MetaState

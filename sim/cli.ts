@@ -4,7 +4,7 @@ import { buyMeta, META_UPGRADES } from '../src/meta'
 import type { MetaState } from '../src/types'
 import { UPGRADES } from '../src/upgrades'
 import { BOT_NAMES } from './bots'
-import type { RunLog } from './game'
+import { DEFAULT_DROP_GAP_FRAMES, type RunLog } from './game'
 import { defaultParams, setParam, type SimParams } from './params'
 import { runBatch, setJobs, shutdownPool } from './pool'
 import { formatSummary, summarize, type Summary } from './report'
@@ -25,14 +25,14 @@ options
   --seed <n>          first seed (default 1). Same seeds = same boards, so comparisons are paired.
   --set k=v           override a param, repeatable. e.g. --set foes.3.maxHp=60 --set enrageStep=0.3
   --meta k=lvl        start with meta levels, repeatable. e.g. --meta ball=1 --meta relic=2
-  --gap <frames>      frames between drops; 0 = wait for each ball to land (default 0)
+  --gap <frames>      min frames between clicks; the bot also waits while 5 hero balls are in play (default 20)
   --jobs <n>          worker processes (default: CPU count)
   --json <file>       also write raw results as JSON
 
 params (for --set / --param)
-  foes.<i>.maxHp, foes.<i>.damage   i = 0 Slime, 1 Cave Bat, 2 Goblin, 3 Pegmaster
-  initialStats.<maxHp|ballsPerRound|ballRestitution|bumperBonus|slotBonus|bossDamage|armor|ballDensity>
-  enrageStep, clearHeal, shopPriceGrowth, shopOfferCount, winBankMultiplier
+  foes.<i>.maxHp, foes.<i>.damage, foes.<i>.aim   i = 0 Slime, 1 Cave Bat, 2 Goblin, 3 Pegmaster
+  initialStats.<maxHp|ballsPerEnrage|ballRestitution|bumperBonus|slotBonus|bossDamage|armor|ballDensity>
+  enrageStep, enemyDropScale, clearHeal, shopPriceGrowth, shopOfferCount, winBankMultiplier
   prices.<${UPGRADES.map((u) => u.id).join('|')}>
 `
 
@@ -74,7 +74,7 @@ const main = async (): Promise<void> => {
   const runs = num(opts, 'runs', 200)
   const firstSeed = num(opts, 'seed', 1)
   const seeds = Array.from({ length: runs }, (_, i) => firstSeed + i * 1000)
-  const options = { dropGapFrames: num(opts, 'gap', 0) }
+  const options = { dropGapFrames: num(opts, 'gap', DEFAULT_DROP_GAP_FRAMES) }
   const baseParams = (): SimParams => {
     const p = defaultParams()
     for (const [k, v] of sets) setParam(p, k, v)

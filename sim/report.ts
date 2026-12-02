@@ -10,7 +10,7 @@ export interface FoeSummary {
   hpEnd: number
   damageTaken: number
   balls: number
-  volleys: number
+  enrages: number
   coins: number
   seconds: number
 }
@@ -51,7 +51,7 @@ export const summarize = (logs: RunLog[], params: SimParams): Summary => {
         hpEnd: mean(cleared.map((f) => f.hpEnd)),
         damageTaken: mean(fights.map((f) => f.damageTaken)),
         balls: mean(fights.map((f) => f.ballsDropped)),
-        volleys: mean(fights.map((f) => f.volleys)),
+        enrages: mean(fights.map((f) => f.enrages)),
         coins: mean(fights.map((f) => f.coinsEarned)),
         seconds: mean(fights.map((f) => f.frames / 60)),
       }
@@ -67,10 +67,10 @@ export const formatSummary = (title: string, s: Summary): string => {
     `== ${title}`,
     `runs ${s.runs}   win ${f1(s.winPct)}% ±${f1(s.winCi95)}   bank/run ${f1(s.bankGain)}   earned/run ${f1(s.totalEarned)}`,
     '',
-    `${'foe'.padEnd(15)}${pad('reach%', 8)}${pad('clear%', 8)}${pad('hpIn', 7)}${pad('hpOut', 7)}${pad('dmgIn', 7)}${pad('balls', 7)}${pad('volley', 8)}${pad('coins', 7)}${pad('secs', 6)}`,
+    `${'foe'.padEnd(15)}${pad('reach%', 8)}${pad('clear%', 8)}${pad('hpIn', 7)}${pad('hpOut', 7)}${pad('dmgIn', 7)}${pad('balls', 7)}${pad('enrage', 8)}${pad('coins', 7)}${pad('secs', 6)}`,
     ...s.foes.map(
       (f) =>
-        `${f.foe.padEnd(15)}${pad(f1(f.reachedPct), 8)}${pad(f1(f.clearPct), 8)}${pad(f1(f.hpStart), 7)}${pad(f1(f.hpEnd), 7)}${pad(f1(f.damageTaken), 7)}${pad(f1(f.balls), 7)}${pad(f1(f.volleys), 8)}${pad(f1(f.coins), 7)}${pad(f1(f.seconds), 6)}`,
+        `${f.foe.padEnd(15)}${pad(f1(f.reachedPct), 8)}${pad(f1(f.clearPct), 8)}${pad(f1(f.hpStart), 7)}${pad(f1(f.hpEnd), 7)}${pad(f1(f.damageTaken), 7)}${pad(f1(f.balls), 7)}${pad(f1(f.enrages), 8)}${pad(f1(f.coins), 7)}${pad(f1(f.seconds), 6)}`,
     ),
   ]
   const items = Object.entries(s.itemsPerRun).sort((a, b) => b[1] - a[1])

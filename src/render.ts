@@ -1,4 +1,4 @@
-import { ballOwner, type Board, ZONE_GLOW_FRAMES } from './board'
+import { ballOwner, type Board, heroBallsInPlay, ZONE_GLOW_FRAMES } from './board'
 import {
   BALL_R,
   BUMPER_R,
@@ -7,6 +7,7 @@ import {
   GATE_GLOW_FRAMES,
   GATE_THICKNESS,
   H,
+  MAX_BALLS_IN_PLAY,
   PEG_GLOW_FRAMES,
   PEG_R,
   SLOT_COUNT,
@@ -278,11 +279,14 @@ const drawBoard = (ctx: CanvasRenderingContext2D, board: Board): void => {
   }
 }
 
-const drawHud = (ctx: CanvasRenderingContext2D, game: GameState): void => {
+const drawHud = (ctx: CanvasRenderingContext2D, game: GameState, board: Board): void => {
   const encounter = ENCOUNTERS[game.encounter]
   drawText(ctx, `FOE ${game.encounter + 1}/${ENCOUNTERS.length}`, 16, 26, 16, COLORS.text)
   drawText(ctx, `COINS ${game.coins}`, W / 2, 26, 16, COLORS.spinner, 'center')
-  drawText(ctx, `BALLS ${game.ballsLeft}`, W - 16, 26, 16, COLORS.text, 'right')
+  const tillEnrage = game.ballsTillEnrage
+  drawText(ctx, `${tillEnrage} BALL${tillEnrage === 1 ? '' : 'S'} TILL ENRAGED`, W - 16, 24, 12, tillEnrage === 1 ? COLORS.bad : COLORS.text, 'right')
+  const isFull = heroBallsInPlay(board) >= MAX_BALLS_IN_PLAY
+  drawText(ctx, `MAX ${MAX_BALLS_IN_PLAY} BALLS IN PLAY`, W - 16, 40, 10, isFull ? COLORS.bad : COLORS.dim, 'right')
   const rage = game.enrage > 0 ? `   ENRAGE x${game.enrage}` : ''
   drawText(ctx, `${encounter.name}${rage}`, W / 2, 46, 11, game.enrage > 0 ? COLORS.bad : COLORS.dim, 'center')
 }
@@ -349,8 +353,8 @@ const drawEditPreview = (ctx: CanvasRenderingContext2D, game: GameState, board: 
   drawRing(ctx, peg.x, peg.y, PEG_R + 6, ok ? tool.color : COLORS.bad)
 }
 
-const drawAim = (ctx: CanvasRenderingContext2D, game: GameState): void => {
-  if (game.phase !== 'playing' || game.ballsLeft <= 0 || game.armed) return
+const drawAim = (ctx: CanvasRenderingContext2D, game: GameState, board: Board): void => {
+  if (game.phase !== 'playing' || game.armed || heroBallsInPlay(board) >= MAX_BALLS_IN_PLAY) return
   ctx.save()
   ctx.strokeStyle = COLORS.dim
   ctx.setLineDash([4, 6])
@@ -455,7 +459,7 @@ export const draw = (
   ctx.scale(camera.zoom, camera.zoom)
   ctx.translate(-camera.x, -camera.y)
   drawBoard(ctx, board)
-  drawAim(ctx, game)
+  drawAim(ctx, game, board)
   drawEditPreview(ctx, game, board)
   for (const p of fx.particles) {
     ctx.globalAlpha = Math.max(0, p.life)
@@ -469,7 +473,7 @@ export const draw = (
   ctx.globalAlpha = 1
   ctx.restore()
 
-  drawHud(ctx, game)
+  drawHud(ctx, game, board)
   drawToolBar(ctx, game)
   drawOverlay(ctx, game)
   ctx.restore()

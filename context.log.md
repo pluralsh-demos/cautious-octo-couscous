@@ -18,7 +18,7 @@ Update the "Status" section and add a line to the "Log" section after each step.
 - Untracked: `context.log.md`, `ideas-and-experiments.md` (title only), `package-lock.json`.
 - Game was never played by a human. No automated tests.
 - AI playtester added in `sim/` (branch `feat/ai-playtester`, uncommitted). `npm run sim -- help`. See `sim/README.md`.
-- `sim/` still models the old flat counterattack. It does not yet model foe ball drops, gate split or charge scoring, zone power or peg tools. Its win rates do not reflect `feat/iterate-r1` balance.
+- `sim/` models foe ball drops, gates, zones, the 5-ball in-play cap and the per-drop enrage countdown. It does not model peg tools (bots never use them). Fresh-save win rate (scout+greedy): about 11% after `ENEMY_DROP_SCALE` 0.21 (PR #4).
 - First sim findings (default balance): fresh-save win rate is 1-10% for all bots. The boss clears 0-22%. With meta upgrades, the median first win is run 5.
 - Deploy target: https://plinko-wars.lab.pocs.plural.sh on the ekslab `mgmt` cluster, through Plural CD from `pluralsh-demos/plrl-eksdemo-mgmt` (`bootstrap/apps/plinko-wars.yaml`). Not live until that repo's PR merges.
 
@@ -79,3 +79,4 @@ The cluster pulls the image without credentials, so the GHCR package must be pub
 - 2026-12-02: Integrated peg editing from `feat/peg-editing-r1-v3` (append-only edit log, `applyPegEdits`, tool chips and legality preview). Grafted v2's ball-passage check. Gates follow their pegs on pluck/move/windmill. Edited pegs may not straddle zone edges or block gates. Gravity well pull lowered to 1.0x board gravity. Super bounce sets restitution after creation (confirmed). Dropped Vitest. typecheck and build pass.
 - 2026-12-02: Rebased `feat/iterate-r1` onto `origin/main`. Made `BoardEvents.onGateHit` optional so `sim/` typechecks. A sim batch runs (20 runs, scout+greedy).
 - 2026-12-02: The foe now drops its ball 28 frames after each player click, instead of after the hero ball lands. Removed `earnsFoeDrop`, since split copies never come from clicks. Mirrored the change in `sim/`. typecheck and build pass.
+- 2026-12-02: Replaced volleys with a 5-hero-ball in-play cap and an `X BALLS TILL ENRAGED` countdown (enrage every `ballsPerEnrage` drops). Brought `sim/` up to the real rules and stopped the greedy bot buying peg tools. Tuned `ENEMY_DROP_SCALE` 0.25 → 0.21: sim win rate went from 5.3% to 10.7% / 11.5% (600 runs, two seed sets).

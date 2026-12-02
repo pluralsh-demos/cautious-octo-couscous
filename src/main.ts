@@ -1,8 +1,9 @@
-import { Board, BoardEvents, ResolvedBall, ballsNearFloor, createBoard, dropBall, rebuildBoard, stepBoard } from './board'
+import { Board, BoardEvents, ResolvedBall, ballsNearFloor, createBoard, dropBall, heroBallsInPlay, rebuildBoard, stepBoard } from './board'
 import {
   BALL_R,
   CLEAR_HEAL,
   ENEMY_ATTACK_DELAY_FRAMES,
+  MAX_BALLS_IN_PLAY,
   PEG_PITCH_BASE_HZ,
   PEG_PITCH_MAX_STEPS,
   SLOT_W,
@@ -73,7 +74,7 @@ const initialGame = (): GameState => ({
   enrage: 0,
   coins: 0,
   totalEarned: 0,
-  ballsLeft: INITIAL_STATS.ballsPerRound,
+  ballsTillEnrage: INITIAL_STATS.ballsPerEnrage,
   stats: INITIAL_STATS,
   offers: [],
   meta: loadMeta(),
@@ -95,7 +96,7 @@ const startEncounter = (encounter: number): void => {
     phase: 'playing',
     encounter,
     enemyHp: ENCOUNTERS[encounter].maxHp,
-    ballsLeft: game.stats.ballsPerRound,
+    ballsTillEnrage: game.stats.ballsPerEnrage,
     enrage: 0,
     offers: [],
     toolCharges: game.stats.pegTools,
@@ -208,6 +209,17 @@ const enemyDrop = (): void => {
   fx.beep(180, 0.06)
 }
 
+// Every drop counts down to the next enrage. The drop that reaches 0 enrages the foe and restarts the count.
+const countDropTowardEnrage = (): void => {
+  if (game.ballsTillEnrage > 1) {
+    game = { ...game, ballsTillEnrage: game.ballsTillEnrage - 1 }
+    return
+  }
+  game = { ...game, ballsTillEnrage: game.stats.ballsPerEnrage, enrage: game.enrage + 1 }
+  story.shout('ENEMY ENRAGES!', '#ff5d5d')
+  fx.beep(200, 0.3)
+}
+
 const runEnemyDrops = (): void => {
   const { queue, due } = tickQueue(pendingDrops)
   pendingDrops = queue
@@ -217,11 +229,6 @@ const runEnemyDrops = (): void => {
 const checkEncounterEnd = (): void => {
   if (game.playerHp <= 0) return finishRun(false)
   if (game.enemyHp <= 0) return ENCOUNTERS[game.encounter].isBoss ? finishRun(true) : openShop()
-  const isVolleyOver = game.ballsLeft === 0 && board.balls.length === 0 && pendingDrops.length === 0
-  if (!isVolleyOver) return
-  game = { ...game, ballsLeft: game.stats.ballsPerRound, enrage: game.enrage + 1 }
-  story.shout('ENEMY ENRAGES!', '#ff5d5d')
-  fx.beep(200, 0.3)
 }
 
 const tick = (): void => {
@@ -313,9 +320,9 @@ const handleClick = (event: MouseEvent): void => {
       const chip = toolChipAt(x, y)
       if (chip) return armTool(chip)
       if (game.armed) return useArmedTool(x, y)
-      if (game.ballsLeft <= 0) return
+      if (heroBallsInPlay(board) >= MAX_BALLS_IN_PLAY) return void fx.beep(140, 0.05)
       dropBall(board, x, game.stats)
-      game = { ...game, ballsLeft: game.ballsLeft - 1 }
+      countDropTowardEnrage()
       // The foe answers each click with a drop of its own a short beat later, without waiting for the hero ball to land.
       // Split copies come from gates, not clicks, so they never earn the foe a drop.
       pendingDrops = [...pendingDrops, ENEMY_ATTACK_DELAY_FRAMES]
