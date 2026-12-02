@@ -24,7 +24,7 @@ options
   --runs <n>          runs per measurement (default 200)
   --seed <n>          first seed (default 1). Same seeds = same boards, so comparisons are paired.
   --set k=v           override a param, repeatable. e.g. --set foes.3.maxHp=60 --set enrageStep=0.3
-  --meta k=lvl        start with meta levels, repeatable. e.g. --meta ball=1 --meta hp=2
+  --meta k=lvl        start with meta levels, repeatable. e.g. --meta ball=1 --meta relic=2
   --gap <frames>      frames between drops; 0 = wait for each ball to land (default 0)
   --jobs <n>          worker processes (default: CPU count)
   --json <file>       also write raw results as JSON

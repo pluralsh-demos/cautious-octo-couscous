@@ -5,7 +5,7 @@
 import { Board, createBoard, dropBall, stepBoard } from '../src/board'
 import { ENEMY_ATTACK_DELAY_FRAMES, W } from '../src/config'
 import { generateLayout } from '../src/layout'
-import { applyMeta, startingCoins } from '../src/meta'
+import { applyMeta, startingRelics } from '../src/meta'
 import { createRng, shuffle, type Rng } from '../src/rng'
 import type { MetaState, RunStats } from '../src/types'
 import { UPGRADES, slotPoints } from '../src/upgrades'
@@ -65,6 +65,8 @@ export interface RunLog {
   bankGain: number
   fights: FightLog[]
   bought: string[]
+  /** Free upgrades from the Starting Relic meta upgrade. */
+  relics: string[]
 }
 
 const MAX_FRAMES_PER_FIGHT = 60 * 60 * 20
@@ -100,12 +102,15 @@ const playRun = (
   rng: Rng,
   dropGap: number,
 ): RunLog => {
-  let stats = applyMeta(meta, params.initialStats)
+  // Same relic roll as src/main.ts startRun.
+  const relics = startingRelics(meta, createRng(seed))
+  let stats = relics.reduce((acc, relic) => relic.apply(acc), applyMeta(meta, params.initialStats))
   let playerHp = stats.maxHp
-  let coins = startingCoins(meta)
+  let coins = 0
   let totalEarned = 0
   const fights: FightLog[] = []
   const bought: string[] = []
+  const relicIds = relics.map((r) => r.id)
   const finish = (won: boolean, reached: number): RunLog => ({
     seed,
     won,
@@ -114,6 +119,7 @@ const playRun = (
     bankGain: Math.round(totalEarned * (won ? params.winBankMultiplier : 1)),
     fights,
     bought,
+    relics: relicIds,
   })
 
   for (let encounter = 0; encounter < params.foes.length; encounter++) {
