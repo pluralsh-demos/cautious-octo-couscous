@@ -32,6 +32,10 @@ export const BOSS_SWAY_SPEED = 0.03
 export const ENEMY_ATTACK_DELAY_FRAMES = 28
 export const ENRAGE_STEP = 0.5
 export const CLEAR_HEAL = 8
+// Enemy drops (src/duel.ts). Enemy hit = foe.damage × enemy bin value × ENEMY_DROP_SCALE.
+export const ENEMY_DROP_SCALE = 0.25
+// Max drop-point error, in slot widths, for a foe with aim 0.
+export const ENEMY_AIM_SPREAD = 3.5
 
 export const SHOP_OFFER_COUNT = 4
 export const SHOP_PRICE_GROWTH = 0.25

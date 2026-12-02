@@ -9,7 +9,9 @@ Update the "Status" section and add a line to the "Log" section after each step.
 2. Deploy the plinko wars games.
 3. Follow the spec (`SPEC.md`).
 
-## Status (2026-12-01 UTC)
+## Status (2026-12-02 UTC)
+
+- Branch `feat/iterate-r1` integrates the round-1 idea winners on top of `dcc971a`. Done so far: enemy drops (v3).
 
 - Initial commit `63c1869` exists. It holds the first code and `SPEC.md`.
 - Uncommitted work: edits to `SPEC.md`, `src/board.ts`, `src/config.ts`, `src/fx.ts`, `src/main.ts`, `src/render.ts`.
@@ -70,3 +72,4 @@ The cluster pulls the image without credentials, so the GHCR package must be pub
 - 2026-12-01: Initial commit `63c1869`. Context log filled out.
 - 2026-12-02: Added headless AI playtester (`sim/`) with batch, compare, items, sweep, tune, and campaign commands.
 - 2026-12-02: Wired deploy to plinko-wars.lab.pocs.plural.sh. Added the ServiceDeployment and ingress stack in plrl-eksdemo-mgmt.
+- 2026-12-02: Integrated enemy drops from `feat/enemy-drops-r1-v3` (pure `src/duel.ts`, mirrored foe bin values, per-foe aim). Added hero/foe collision filtering. Dropped the variant's Vitest suite. typecheck and build pass.

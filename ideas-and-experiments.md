@@ -10,3 +10,4 @@ Add special zones to the board
 Add gates between pegs that do something unique to the ball
 
 have the enemies or boss do damage by dropping ball(s) onto the board too. the damage they do is the opposite of the players 0 for the player = 10x for the enemies
+  - Round 1 winner: `feat/enemy-drops-r1-v3`. Why: all combat rules sit in one pure `resolveDrop` reducer for both sides, the foe ladder is derived from `SLOT_VALUE_POOL`, and each foe has its own aim. Integration adds hero/foe collision filtering.

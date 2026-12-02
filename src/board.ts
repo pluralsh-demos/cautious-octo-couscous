@@ -21,11 +21,23 @@ import {
   W,
 } from './config'
 import type { Layout } from './layout'
-import type { RunStats } from './types'
+import type { RunStats, Side } from './types'
 
 const { Engine, Bodies, Body, Composite, Events, Query } = Matter
 
 const BUMPER_PHASE_STEP = 1.7
+
+// Collision categories. Board statics keep matter-js' default category (0x0001).
+// Hero and foe balls each collide with the board and their own side only, so a
+// foe ball never knocks a hero ball off course (and vice versa).
+const WORLD_CATEGORY = 0x0001
+const HERO_BALL_CATEGORY = 0x0002
+const FOE_BALL_CATEGORY = 0x0004
+
+export const ballCollisionFilter = (owner: Side, group = 0): Matter.ICollisionFilter => {
+  const category = owner === 'player' ? HERO_BALL_CATEGORY : FOE_BALL_CATEGORY
+  return { group, category, mask: WORLD_CATEGORY | category }
+}
 
 // @types/matter-js 0.19 omits the updateVelocity flag that matter-js 0.20 supports.
 const setAngle = Body.setAngle as (body: Matter.Body, angle: number, updateVelocity: boolean) => void
@@ -48,6 +60,7 @@ export interface Board {
   spinners: SpinnerBody[]
   bumpers: BumperBody[]
   balls: Matter.Body[]
+  owners: Map<number, Side>
   hits: Map<number, number>
   pegHits: Map<number, number>
   pegBodies: Matter.Body[]
@@ -70,6 +83,7 @@ export interface ResolvedBall {
   y: number
   slot: number
   hits: number
+  owner: Side
 }
 
 const staticOptions = { isStatic: true, friction: 0.01 }
@@ -111,6 +125,7 @@ export const createBoard = (layout: Layout, events: BoardEvents): Board => {
     spinners,
     bumpers,
     balls: [],
+    owners: new Map(),
     hits: new Map(),
     pegHits: new Map(),
     pegBodies,
@@ -149,17 +164,19 @@ const handlePegHit = (board: Board, ball: Matter.Body, peg: Matter.Body, events:
   events.onPegHit(peg.position.x, peg.position.y, count)
 }
 
-export const dropBall = (board: Board, x: number, stats: RunStats): void => {
+export const dropBall = (board: Board, x: number, stats: RunStats, owner: Side = 'player'): void => {
   const ball = Bodies.circle(x, DROP_Y, BALL_R, {
     label: 'ball',
     restitution: stats.ballRestitution,
     density: 0.001 * stats.ballDensity,
     friction: 0.001,
     frictionAir: 0.001,
+    collisionFilter: ballCollisionFilter(owner),
   })
   Body.setVelocity(ball, { x: (Math.random() - 0.5) * 3, y: 0 })
   Body.setAngularVelocity(ball, (Math.random() - 0.5) * 0.3)
   Composite.add(board.engine.world, ball)
+  board.owners.set(ball.id, owner)
   board.balls = [...board.balls, ball]
 }
 
@@ -232,6 +249,8 @@ const stepPhysics = (board: Board): void => {
   board.frame += 1
 }
 
+export const ballOwner = (board: Board, ball: Matter.Body): Side => board.owners.get(ball.id) ?? 'player'
+
 export const ballsNearFloor = (board: Board, minY: number): ResolvedBall[] =>
   board.balls
     .filter((ball) => ball.position.y >= minY)
@@ -240,6 +259,7 @@ export const ballsNearFloor = (board: Board, minY: number): ResolvedBall[] =>
       y: ball.position.y,
       slot: slotIndexAt(ball.position.x),
       hits: board.hits.get(ball.id) ?? 0,
+      owner: ballOwner(board, ball),
     }))
 
 export const stepBoard = (board: Board): ResolvedBall[] => {
@@ -263,9 +283,11 @@ export const stepBoard = (board: Board): ResolvedBall[] => {
       y: Math.min(ball.position.y, FLOOR_Y + 30),
       slot: slotIndexAt(ball.position.x),
       hits: board.hits.get(ball.id) ?? 0,
+      owner: ballOwner(board, ball),
     })
     Composite.remove(board.engine.world, ball)
     board.hits.delete(ball.id)
+    board.owners.delete(ball.id)
     board.pegHits.delete(ball.id)
     board.age.delete(ball.id)
     board.slowFrames.delete(ball.id)

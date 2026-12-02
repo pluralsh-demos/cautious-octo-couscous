@@ -35,7 +35,7 @@ const MIN_BUMPER_GAP = 90
 const BOSS_BUMPER_COUNT = 5
 const BUMPER_MIN_Y = 200
 const BUMPER_MAX_Y = 500
-const SLOT_VALUE_POOL = [0, 1, 1, 2, 2, 3, 5, 10]
+export const SLOT_VALUE_POOL = [0, 1, 1, 2, 2, 3, 5, 10]
 
 const dist = (a: { x: number; y: number }, b: { x: number; y: number }): number =>
   Math.hypot(a.x - b.x, a.y - b.y)

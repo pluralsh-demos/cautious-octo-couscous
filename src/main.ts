@@ -3,7 +3,6 @@ import {
   BALL_R,
   CLEAR_HEAL,
   ENEMY_ATTACK_DELAY_FRAMES,
-  ENRAGE_STEP,
   PEG_PITCH_BASE_HZ,
   PEG_PITCH_MAX_STEPS,
   SLOT_W,
@@ -17,6 +16,7 @@ import {
   W,
 } from './config'
 import { ENCOUNTERS } from './encounters'
+import { DropOutcome, pickEnemyDropX, previewDrop, resolveDrop, tickQueue } from './duel'
 import { Fx, pegHitPitch } from './fx'
 import { generateLayout } from './layout'
 import { applyMeta, buyMeta, META_UPGRADES, settleRun, startingRelics } from './meta'
@@ -25,7 +25,7 @@ import { createRng, shuffle } from './rng'
 import { loadMeta, saveMeta } from './storage'
 import { Story } from './story'
 import type { FloatingText, GameState } from './types'
-import { INITIAL_STATS, pickShopOffers, slotPoints } from './upgrades'
+import { INITIAL_STATS, pickShopOffers } from './upgrades'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#game')
 const ctx = canvas?.getContext('2d')
@@ -34,7 +34,7 @@ if (!canvas || !ctx) throw new Error('Canvas #game not found')
 const fx = new Fx()
 const story = new Story()
 let floaters: FloatingText[] = []
-let pendingAttacks: number[] = []
+let pendingDrops: number[] = []
 
 const newBoard = (encounter: number, runSeed: number): Board =>
   createBoard(generateLayout(createRng(runSeed + encounter), encounter + 1, ENCOUNTERS[encounter].isBoss), {
@@ -79,7 +79,7 @@ const startEncounter = (encounter: number): void => {
     offers: [],
   }
   board = newBoard(encounter, game.runSeed)
-  pendingAttacks = []
+  pendingDrops = []
   floaters = []
   story.startEncounter(encounter)
 }
@@ -109,7 +109,7 @@ const openShop = (): void => {
     offers,
     playerHp: Math.min(game.stats.maxHp, game.playerHp + CLEAR_HEAL),
   }
-  pendingAttacks = []
+  pendingDrops = []
   story.defeatEnemy()
   fx.beep(880, 0.2)
 }
@@ -118,7 +118,7 @@ const finishRun = (isWin: boolean): void => {
   const settled = settleRun(game.meta, game.totalEarned, isWin)
   saveMeta(settled.meta)
   game = { ...game, phase: isWin ? 'victory' : 'over', meta: settled.meta, bankGain: settled.bankGain }
-  pendingAttacks = []
+  pendingDrops = []
   if (isWin) story.defeatEnemy()
   fx.kick(10)
   fx.beep(isWin ? 990 : 120, 0.4)
@@ -148,55 +148,54 @@ const buyMetaUpgrade = (index: number): void => {
   fx.beep(660, 0.1)
 }
 
-const scoreFor = (ball: ResolvedBall): { value: number; points: number; damage: number } => {
-  const value = board.slotValues[ball.slot]
-  const points = slotPoints(value, ball.hits, game.stats)
-  const damage = ENCOUNTERS[game.encounter].isBoss ? Math.round(points * game.stats.bossDamage) : points
-  return { value, points, damage }
-}
+const scoreFor = (ball: ResolvedBall): DropOutcome =>
+  previewDrop(game, ENCOUNTERS[game.encounter], ball, board.slotValues)
 
-const scoreBall = (ball: ResolvedBall): void => {
-  const encounter = ENCOUNTERS[game.encounter]
-  const { value, points, damage } = scoreFor(ball)
-  game = {
-    ...game,
-    coins: game.coins + points,
-    totalEarned: game.totalEarned + points,
-    enemyHp: Math.max(0, game.enemyHp - damage),
-  }
+const playHeroHit = (ball: ResolvedBall, { value, points, damage }: DropOutcome): void => {
   floaters.push({ x: ball.slot * SLOT_W + SLOT_W / 2, y: ball.y - 10, text: `+${points}`, life: 1.5 })
   fx.burst(ball.x, ball.y, '#ffd60a', value >= 5 ? 24 : 8)
   fx.beep(220 + value * 60, 0.12)
   if (value >= 10) fx.kick(6)
-  if (encounter.isBoss) board.slotValues = shuffle(Math.random, board.slotValues)
-
   story.attack('player')
   story.hit('enemy', damage > 0 ? `-${damage}` : 'MISS', damage > 0 ? '#ffd60a' : '#9ca3af')
-  if (game.enemyHp > 0) pendingAttacks = [...pendingAttacks, ENEMY_ATTACK_DELAY_FRAMES]
 }
 
-const enemyAttack = (): void => {
-  const encounter = ENCOUNTERS[game.encounter]
-  const raw = Math.round(encounter.damage * (1 + ENRAGE_STEP * game.enrage))
-  const damage = Math.max(1, raw - game.stats.armor)
-  game = { ...game, playerHp: Math.max(0, game.playerHp - damage) }
-  story.attack('enemy')
-  story.hit('player', `-${damage}`, '#ff5d5d')
-  fx.kick(4)
+const playFoeHit = (ball: ResolvedBall, { damage }: DropOutcome): void => {
+  floaters.push({ x: ball.slot * SLOT_W + SLOT_W / 2, y: ball.y - 10, text: damage > 0 ? `-${damage} HP` : 'MISS', life: 1.5 })
+  fx.burst(ball.x, ball.y, '#ff5d5d', damage >= 5 ? 24 : 8)
+  story.hit('player', damage > 0 ? `-${damage}` : 'MISS', damage > 0 ? '#ff5d5d' : '#9ca3af')
+  if (damage > 0) fx.kick(4)
   fx.beep(150, 0.1)
 }
 
-const runEnemyAttacks = (): void => {
-  const counted = pendingAttacks.map((frames) => frames - 1)
-  const dueCount = counted.filter((frames) => frames <= 0).length
-  pendingAttacks = counted.filter((frames) => frames > 0)
-  for (let i = 0; i < dueCount && game.enemyHp > 0 && game.playerHp > 0; i++) enemyAttack()
+const scoreBall = (ball: ResolvedBall): void => {
+  const encounter = ENCOUNTERS[game.encounter]
+  const resolved = resolveDrop(game, encounter, ball, board.slotValues)
+  game = resolved.game
+  if (ball.owner === 'player') playHeroHit(ball, resolved.outcome)
+  else playFoeHit(ball, resolved.outcome)
+  if (encounter.isBoss) board.slotValues = shuffle(Math.random, board.slotValues)
+  // Each hero ball earns the foe one drop of its own, a short beat later.
+  if (ball.owner === 'player' && game.enemyHp > 0) pendingDrops = [...pendingDrops, ENEMY_ATTACK_DELAY_FRAMES]
+}
+
+const enemyDrop = (): void => {
+  const encounter = ENCOUNTERS[game.encounter]
+  dropBall(board, pickEnemyDropX(Math.random, board.slotValues, encounter.aim), INITIAL_STATS, 'enemy')
+  story.attack('enemy')
+  fx.beep(180, 0.06)
+}
+
+const runEnemyDrops = (): void => {
+  const { queue, due } = tickQueue(pendingDrops)
+  pendingDrops = queue
+  for (let i = 0; i < due && game.enemyHp > 0 && game.playerHp > 0; i++) enemyDrop()
 }
 
 const checkEncounterEnd = (): void => {
   if (game.playerHp <= 0) return finishRun(false)
   if (game.enemyHp <= 0) return ENCOUNTERS[game.encounter].isBoss ? finishRun(true) : openShop()
-  const isVolleyOver = game.ballsLeft === 0 && board.balls.length === 0 && pendingAttacks.length === 0
+  const isVolleyOver = game.ballsLeft === 0 && board.balls.length === 0 && pendingDrops.length === 0
   if (!isVolleyOver) return
   game = { ...game, ballsLeft: game.stats.ballsPerRound, enrage: game.enrage + 1 }
   story.shout('ENEMY ENRAGES!', '#ff5d5d')
@@ -212,7 +211,7 @@ const tick = (): void => {
   if (game.phase !== 'playing') return
 
   for (const ball of stepBoard(board)) scoreBall(ball)
-  runEnemyAttacks()
+  runEnemyDrops()
   checkEncounterEnd()
 }
 
@@ -291,7 +290,7 @@ window.addEventListener('keydown', handleKey)
 
 const findKillShot = (): ResolvedBall | undefined => {
   if (game.phase !== 'playing' || game.enemyHp <= 0) return undefined
-  return ballsNearFloor(board, SLOWMO_ZONE_Y).find((ball) => scoreFor(ball).damage >= game.enemyHp)
+  return ballsNearFloor(board, SLOWMO_ZONE_Y).find((ball) => ball.owner === 'player' && scoreFor(ball).damage >= game.enemyHp)
 }
 
 const ease = (from: number, to: number): number => from + (to - from) * SLOWMO_EASE

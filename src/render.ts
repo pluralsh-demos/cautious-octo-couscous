@@ -1,5 +1,6 @@
-import type { Board } from './board'
+import { ballOwner, type Board } from './board'
 import { BALL_R, BUMPER_R, DROP_Y, FLOOR_Y, H, PEG_GLOW_FRAMES, SLOT_COUNT, SLOT_W, STORY_H, TOTAL_H, W } from './config'
+import { enemySlotValue } from './duel'
 import { BOSS_ENCOUNTER, ENCOUNTERS } from './encounters'
 import type { Fx } from './fx'
 import { META_UPGRADES, metaLevel } from './meta'
@@ -13,6 +14,7 @@ const COLORS = {
   bumper: '#ff3df2',
   spinner: '#ffb703',
   ball: '#fdfdfd',
+  enemyBall: '#ff4d4d',
   text: '#e9e7ff',
   dim: '#7b78a8',
   good: '#7CFC00',
@@ -126,7 +128,9 @@ const drawBoard = (ctx: CanvasRenderingContext2D, board: Board): void => {
     ctx.globalAlpha = 0.35
     ctx.fillRect(i * SLOT_W, FLOOR_Y, SLOT_W, H - FLOOR_Y)
     ctx.globalAlpha = 1
-    drawText(ctx, `x${value}`, i * SLOT_W + SLOT_W / 2, FLOOR_Y + 50, 16, slotColor(value), 'center')
+    drawText(ctx, `x${value}`, i * SLOT_W + SLOT_W / 2, FLOOR_Y + 40, 16, slotColor(value), 'center')
+    const foeValue = enemySlotValue(value)
+    drawText(ctx, `foe x${foeValue}`, i * SLOT_W + SLOT_W / 2, FLOOR_Y + 60, 10, foeValue > 0 ? COLORS.bad : COLORS.dim, 'center')
   }
   ctx.fillStyle = COLORS.dim
   for (let i = 1; i < SLOT_COUNT; i++) ctx.fillRect(i * SLOT_W - 2, FLOOR_Y, 4, 70)
@@ -146,7 +150,10 @@ const drawBoard = (ctx: CanvasRenderingContext2D, board: Board): void => {
     ctx.fillRect(-35, -4, 70, 8)
     ctx.restore()
   }
-  for (const ball of board.balls) drawCircle(ctx, ball.position.x, ball.position.y, BALL_R, COLORS.ball, 14)
+  for (const ball of board.balls) {
+    const color = ballOwner(board, ball) === 'enemy' ? COLORS.enemyBall : COLORS.ball
+    drawCircle(ctx, ball.position.x, ball.position.y, BALL_R, color, 14)
+  }
 }
 
 const drawHud = (ctx: CanvasRenderingContext2D, game: GameState): void => {

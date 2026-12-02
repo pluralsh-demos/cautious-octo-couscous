@@ -46,8 +46,12 @@ The plinko result drives the story. A ball that lands in a slot deals damage to 
 - **Damage** = `round(slotValue × (1 + bumperHits × bumperBonus) × (1 + slotBonus))`.
 - On the boss, damage is also multiplied by `bossDamage`.
 - Each resolved ball also adds its **points** to coins (`coins` and `totalEarned`).
-- After each ball, if the foe is alive, the foe attacks 28 frames later.
-- **Foe damage** = `max(1, round(foe.damage × (1 + 0.5 × enrage)) − armor)`.
+- After each hero ball, if the foe is alive, the foe drops its own (red) ball 28 frames later. Rules live in `src/duel.ts`.
+- **Foe aim.** The foe aims above the bin it values most. Drop error = `(1 − aim) × ENEMY_AIM_SPREAD` slot widths.
+- **Foe bin value** mirrors the hero's on the slot ladder `0, 1, 2, 3, 5, 10`: `0→10, 1→5, 2→3, 3→2, 5→1, 10→0`. Each slot shows both values.
+- **Foe damage** = `0` for a foe bin value of 0 (miss), else `max(1, round(foe.damage × foeBinValue × ENEMY_DROP_SCALE × (1 + 0.5 × enrage)) − armor)`. `ENEMY_DROP_SCALE` = 0.25, so a random bin averages about `foe.damage`.
+- Foe balls earn no coins and ignore hero upgrades (they use `INITIAL_STATS` physics). The boss reshuffles slots after every ball, either side.
+- Hero balls and foe balls do not collide with each other (matter-js collision categories). Each side's balls still collide with the board and with their own side.
 - When balls run out and no ball or attack is pending, the foe is alive and the player is alive:
   - The player gets a new volley of `ballsPerRound` balls.
   - `enrage` goes up by 1.
@@ -55,12 +59,12 @@ The plinko result drives the story. A ball that lands in a slot deals damage to 
 
 ### 4.3 Foes (`src/encounters.ts`)
 
-| Foe | HP | Damage | Boss |
-|-----|----|--------|------|
-| Slime | 16 | 2 | no |
-| Cave Bat | 26 | 3 | no |
-| Goblin | 38 | 3 | no |
-| The Pegmaster | 70 | 4 | yes |
+| Foe | HP | Damage | Boss | Aim |
+|-----|----|--------|------|-----|
+| Slime | 16 | 2 | no | 0 |
+| Cave Bat | 26 | 3 | no | 0.3 |
+| Goblin | 38 | 3 | no | 0.5 |
+| The Pegmaster | 70 | 4 | yes | 0.8 |
 
 ### 4.4 Board
 
@@ -128,6 +132,7 @@ src/
   sprites.ts     Pixel grids, sprite cache, draw helper
   render.ts      Board, HUD, overlays, cards, top-level draw
   fx.ts          Particles, screen shake, WebAudio beeps
+  duel.ts        Pure two-sided combat: bin mirror, drop reducer, foe aim
   rng.ts         Seeded RNG (mulberry32), range, shuffle
   config.ts      All constants
   types.ts       Shared types
@@ -162,6 +167,8 @@ Key points:
 | 16 | Spinners are static bodies that rotate each frame | AI choice. Simple. May clip fast balls. |
 | 17 | Seeded RNG for layout. `Math.random` for drop nudges. | Layout is reproducible per foe. Physics stays lively. |
 | 18 | No test framework yet | The build environment could not run `npm`. |
+| 19 | Foes drop balls instead of a fixed counterattack | Idea from `ideas-and-experiments.md`. Combat rules moved to pure `duel.ts`; balls carry an owner. |
+| 20 | Hero and foe balls pass through each other | A foe ball should not be able to knock the hero's ball out of a good bin. |
 
 ## 7. Known risks and open items
 
@@ -184,7 +191,8 @@ Key points:
 | `INITIAL_STATS` | `upgrades.ts` | Starting HP (40), balls (5), bounce |
 | `ENRAGE_STEP` | `config.ts` | Damage growth per volley |
 | `CLEAR_HEAL` | `config.ts` | Heal after each foe |
-| `ENEMY_ATTACK_DELAY_FRAMES` | `config.ts` | Time between ball and counterattack |
+| `ENEMY_ATTACK_DELAY_FRAMES` | `config.ts` | Time between hero ball and foe drop |
+| `ENEMY_DROP_SCALE`, `ENEMY_AIM_SPREAD`, foe `aim` | `config.ts`, `encounters.ts` | Foe drop damage and accuracy |
 | `SHOP_PRICE_GROWTH`, item `price` | `config.ts`, `upgrades.ts` | Shop economy |
 | `SLOT_VALUE_POOL` | `layout.ts` | Slot damage spread |
 | `BOSS_SWAY_AMPLITUDE`, `BOSS_SWAY_SPEED` | `config.ts` | Boss hazard strength |

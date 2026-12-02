@@ -1,3 +1,5 @@
+export type Side = 'player' | 'enemy'
+
 export interface RunStats {
   readonly ballsPerRound: number
   readonly ballRestitution: number
