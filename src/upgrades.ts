@@ -1,6 +1,7 @@
 import { SHOP_OFFER_COUNT, SHOP_PRICE_GROWTH } from './config'
+import { grantTool } from './pegEdits'
 import { Rng, shuffle } from './rng'
-import type { RunStats, ShopOffer, Upgrade } from './types'
+import type { PegToolId, RunStats, ShopOffer, Upgrade } from './types'
 
 export const INITIAL_STATS: RunStats = {
   ballsPerRound: 5,
@@ -11,7 +12,35 @@ export const INITIAL_STATS: RunStats = {
   bossDamage: 1,
   maxHp: 40,
   armor: 0,
+  pegTools: {},
 }
+
+const pegToolUpgrade = (
+  id: string,
+  name: string,
+  description: string,
+  price: number,
+  tool: PegToolId,
+  charges: number,
+): Upgrade => ({
+  id,
+  name,
+  description,
+  price,
+  apply: (s) => ({ ...s, pegTools: grantTool(s.pegTools, tool, charges) }),
+})
+
+/** Peg-edit relics. Each grants charges that refill at the start of every foe. */
+export const PEG_TOOL_UPGRADES: readonly Upgrade[] = [
+  pegToolUpgrade('tweezers', 'Peg Tweezers', 'Each foe: nudge 2 pegs a short way.', 15, 'nudge', 2),
+  pegToolUpgrade('crowbar', 'Peg Crowbar', 'Each foe: shove 1 peg a long way.', 25, 'shove', 1),
+  pegToolUpgrade('pliers', 'Peg Pliers', 'Each foe: pluck out 2 pegs.', 20, 'remove', 2),
+  pegToolUpgrade('seeds', 'Peg Seeds', 'Each foe: plant 2 new pegs.', 20, 'add', 2),
+  pegToolUpgrade('windmill', 'Windmill Kit', 'Each foe: turn 1 peg into a spinning windmill.', 30, 'windmill', 1),
+  pegToolUpgrade('glue', 'Glue Pot', 'Each foe: make 1 peg sticky. It kills ball speed.', 25, 'sticky', 1),
+  pegToolUpgrade('well', 'Gravity Stone', 'Each foe: make 1 peg a gravity well. It pulls balls in.', 35, 'well', 1),
+  pegToolUpgrade('spring', 'Spring Coil', 'Each foe: make 1 peg super bouncy.', 25, 'super', 1),
+]
 
 export const UPGRADES: readonly Upgrade[] = [
   {
@@ -71,6 +100,7 @@ export const UPGRADES: readonly Upgrade[] = [
     price: 40,
     apply: (s) => ({ ...s, armor: s.armor + 1 }),
   },
+  ...PEG_TOOL_UPGRADES,
 ]
 
 export const pickShopOffers = (
@@ -86,5 +116,6 @@ export const pickShopOffers = (
       sold: false,
     }))
 
-export const slotPoints = (slotValue: number, bumperHits: number, stats: RunStats): number =>
-  Math.round(slotValue * (1 + bumperHits * stats.bumperBonus) * (1 + stats.slotBonus))
+/** `zoneMultiplier` is the product of the power zones the ball passed through (1 if none). */
+export const slotPoints = (slotValue: number, bumperHits: number, stats: RunStats, zoneMultiplier = 1): number =>
+  Math.round(slotValue * (1 + bumperHits * stats.bumperBonus) * (1 + stats.slotBonus) * zoneMultiplier)

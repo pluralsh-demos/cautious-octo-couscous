@@ -1,3 +1,5 @@
+export type Side = 'player' | 'enemy'
+
 export interface RunStats {
   readonly ballsPerRound: number
   readonly ballRestitution: number
@@ -7,6 +9,31 @@ export interface RunStats {
   readonly bossDamage: number
   readonly maxHp: number
   readonly armor: number
+  /** Peg-edit charges granted at the start of every foe, per tool. */
+  readonly pegTools: PegToolCharges
+}
+
+export type PegKind = 'normal' | 'windmill' | 'sticky' | 'well' | 'super'
+
+export type PegToolId = 'nudge' | 'shove' | 'remove' | 'add' | 'windmill' | 'sticky' | 'well' | 'super'
+
+export type PegToolCharges = Readonly<Partial<Record<PegToolId, number>>>
+
+/**
+ * One edit in a foe's peg-edit log. The live board layout is always
+ * `applyPegEdits(baseLayout, log)`. Indices refer to the layout as it was
+ * after all earlier edits in the log.
+ */
+export type PegEdit =
+  | { readonly type: 'move'; readonly index: number; readonly x: number; readonly y: number }
+  | { readonly type: 'remove'; readonly index: number }
+  | { readonly type: 'add'; readonly x: number; readonly y: number }
+  | { readonly type: 'transform'; readonly index: number; readonly kind: PegKind }
+
+/** The tool the player has armed. Move tools pick a peg first, then a target. */
+export interface ArmedTool {
+  readonly tool: PegToolId
+  readonly picked: number | null
 }
 
 export interface Upgrade {
@@ -58,6 +85,10 @@ export interface GameState {
   readonly bankGain: number
   readonly runSeed: number
   readonly aimX: number
+  readonly aimY: number
+  readonly toolCharges: PegToolCharges
+  readonly pegEdits: readonly PegEdit[]
+  readonly armed: ArmedTool | null
 }
 
 export interface FloatingText {

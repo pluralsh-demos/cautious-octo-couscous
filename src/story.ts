@@ -1,9 +1,9 @@
 import { STORY_H, W } from './config'
 import { BOSS_ENCOUNTER, ENCOUNTERS } from './encounters'
 import { drawSprite, spriteSize } from './sprites'
-import type { GameState } from './types'
+import type { GameState, Side } from './types'
 
-export type Side = 'player' | 'enemy'
+export type { Side }
 
 const FONT = 'ui-monospace, Menlo, Consolas, monospace'
 const GROUND_Y = 150

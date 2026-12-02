@@ -1,10 +1,32 @@
-import type { Board } from './board'
-import { BALL_R, BUMPER_R, DROP_Y, FLOOR_Y, H, PEG_GLOW_FRAMES, SLOT_COUNT, SLOT_W, STORY_H, TOTAL_H, W } from './config'
+import { ballOwner, type Board, ZONE_GLOW_FRAMES } from './board'
+import {
+  BALL_R,
+  BUMPER_R,
+  DROP_Y,
+  FLOOR_Y,
+  GATE_GLOW_FRAMES,
+  GATE_THICKNESS,
+  H,
+  PEG_GLOW_FRAMES,
+  PEG_R,
+  SLOT_COUNT,
+  SLOT_W,
+  STORY_H,
+  TOTAL_H,
+  W,
+  WELL_RADIUS,
+  WINDMILL_LENGTH,
+  WINDMILL_THICKNESS,
+} from './config'
+import { enemySlotValue } from './duel'
 import { BOSS_ENCOUNTER, ENCOUNTERS } from './encounters'
 import type { Fx } from './fx'
 import { META_UPGRADES, metaLevel } from './meta'
+import type { Gate, GateKind, Peg } from './layout'
+import { PEG_KIND_COLORS, applyPegEdit, clampReach, nearestPeg, ownedTools, pegTool, resolveToolClick } from './pegEdits'
 import { Story, drawStory } from './story'
 import type { FloatingText, GameState } from './types'
+import type { Zone, ZoneKind } from './zones'
 
 const FONT = 'ui-monospace, Menlo, Consolas, monospace'
 const COLORS = {
@@ -13,12 +35,62 @@ const COLORS = {
   bumper: '#ff3df2',
   spinner: '#ffb703',
   ball: '#fdfdfd',
+  enemyBall: '#ff4d4d',
   text: '#e9e7ff',
   dim: '#7b78a8',
   good: '#7CFC00',
   bad: '#ff5d5d',
   card: '#17143a',
 }
+
+export interface ZoneStyle {
+  readonly color: string
+  readonly pitch: number
+}
+
+export const ZONE_STYLES: Readonly<Record<ZoneKind, ZoneStyle>> = {
+  slow: { color: '#5b8cff', pitch: 180 },
+  boost: { color: '#7CFC00', pitch: 700 },
+  power: { color: '#ff3d6e', pitch: 960 },
+  wind: { color: '#c9f2ff', pitch: 440 },
+}
+
+const ZONE_FILL_ALPHA = 0.13
+const ZONE_GLOW_ALPHA = 0.22
+
+const zoneLabel = (zone: Zone): string => {
+  switch (zone.kind) {
+    case 'slow':
+      return 'SLOW'
+    case 'boost':
+      return 'BOOST'
+    case 'power':
+      return `DMG x${zone.multiplier}`
+    case 'wind':
+      return zone.push < 0 ? '<< WIND' : 'WIND >>'
+  }
+}
+
+const drawZone = (ctx: CanvasRenderingContext2D, zone: Zone, glowFrames: number): void => {
+  const { color } = ZONE_STYLES[zone.kind]
+  const glow = glowFrames / ZONE_GLOW_FRAMES
+  ctx.save()
+  ctx.fillStyle = color
+  ctx.globalAlpha = ZONE_FILL_ALPHA + glow * ZONE_GLOW_ALPHA
+  ctx.fillRect(zone.x, zone.y, zone.w, zone.h)
+  ctx.globalAlpha = 0.7
+  ctx.strokeStyle = color
+  ctx.lineWidth = 1.5
+  ctx.setLineDash([6, 4])
+  ctx.strokeRect(zone.x + 0.75, zone.y + 0.75, zone.w - 1.5, zone.h - 1.5)
+  ctx.globalAlpha = 0.85
+  ctx.font = `bold 10px ${FONT}`
+  ctx.textAlign = 'center'
+  ctx.fillText(zoneLabel(zone), zone.x + zone.w / 2, zone.y + 12)
+  ctx.restore()
+}
+
+export const GATE_COLORS: Record<GateKind, string> = { split: '#7CFC00', charge: '#ffd60a' }
 
 export interface Rect {
   x: number
@@ -28,6 +100,7 @@ export interface Rect {
 }
 
 export const listCardRect = (index: number): Rect => ({ x: 40, y: 145 + index * 78, w: 400, h: 68 })
+export const toolChipRect = (index: number): Rect => ({ x: 8 + index * 58, y: 54, w: 54, h: 26 })
 export const buttonRect: Rect = { x: 40, y: 560, w: 400, h: 56 }
 
 export const hitRect = (rect: Rect, x: number, y: number): boolean =>
@@ -58,16 +131,63 @@ const PEG_GLOW_BLUR = 18
 
 const drawPeg = (
   ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  r: number,
+  peg: Peg,
+  angle: number,
   glowFrames: number,
   isGhost: boolean,
 ): void => {
+  const { x, y, r } = peg
+  const kind = peg.kind ?? 'normal'
   const glow = glowFrames / PEG_GLOW_FRAMES
+  const color = glow > 0 ? COLORS.text : PEG_KIND_COLORS[kind]
   ctx.globalAlpha = isGhost ? PEG_GHOST_ALPHA : 1
-  drawCircle(ctx, x, y, r + glow * PEG_GLOW_GROWTH, glow > 0 ? COLORS.text : COLORS.peg, 6 + glow * PEG_GLOW_BLUR)
+  if (kind === 'well') {
+    ctx.save()
+    ctx.globalAlpha *= 0.18
+    drawCircle(ctx, x, y, WELL_RADIUS, PEG_KIND_COLORS.well)
+    ctx.restore()
+  }
+  if (kind === 'windmill') {
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.rotate(angle)
+    ctx.fillStyle = color
+    ctx.shadowColor = color
+    ctx.shadowBlur = 8 + glow * PEG_GLOW_BLUR
+    ctx.fillRect(-WINDMILL_LENGTH / 2, -WINDMILL_THICKNESS / 2, WINDMILL_LENGTH, WINDMILL_THICKNESS)
+    ctx.restore()
+  } else {
+    drawCircle(ctx, x, y, r + glow * PEG_GLOW_GROWTH + (kind === 'normal' ? 0 : 1), color, 6 + glow * PEG_GLOW_BLUR)
+  }
+  if (kind === 'super') drawRing(ctx, x, y, r + 4, color)
   ctx.globalAlpha = 1
+}
+
+const drawGate = (ctx: CanvasRenderingContext2D, gate: Gate, glowFrames: number): void => {
+  const glow = glowFrames / GATE_GLOW_FRAMES
+  ctx.save()
+  ctx.strokeStyle = GATE_COLORS[gate.kind]
+  ctx.shadowColor = GATE_COLORS[gate.kind]
+  ctx.shadowBlur = 8 + glow * 16
+  ctx.globalAlpha = 0.55 + glow * 0.45
+  ctx.lineWidth = GATE_THICKNESS / 2 + glow * 3
+  ctx.setLineDash(gate.kind === 'split' ? [6, 4] : [])
+  ctx.beginPath()
+  ctx.moveTo(gate.x1, gate.y1)
+  ctx.lineTo(gate.x2, gate.y2)
+  ctx.stroke()
+  ctx.restore()
+}
+
+const drawRing = (ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, dashed = false): void => {
+  ctx.save()
+  ctx.strokeStyle = color
+  ctx.lineWidth = 2
+  if (dashed) ctx.setLineDash([4, 4])
+  ctx.beginPath()
+  ctx.arc(x, y, r, 0, Math.PI * 2)
+  ctx.stroke()
+  ctx.restore()
 }
 
 export interface Camera {
@@ -126,12 +246,18 @@ const drawBoard = (ctx: CanvasRenderingContext2D, board: Board): void => {
     ctx.globalAlpha = 0.35
     ctx.fillRect(i * SLOT_W, FLOOR_Y, SLOT_W, H - FLOOR_Y)
     ctx.globalAlpha = 1
-    drawText(ctx, `x${value}`, i * SLOT_W + SLOT_W / 2, FLOOR_Y + 50, 16, slotColor(value), 'center')
+    drawText(ctx, `x${value}`, i * SLOT_W + SLOT_W / 2, FLOOR_Y + 40, 16, slotColor(value), 'center')
+    const foeValue = enemySlotValue(value)
+    drawText(ctx, `foe x${foeValue}`, i * SLOT_W + SLOT_W / 2, FLOOR_Y + 60, 10, foeValue > 0 ? COLORS.bad : COLORS.dim, 'center')
   }
   ctx.fillStyle = COLORS.dim
   for (let i = 1; i < SLOT_COUNT; i++) ctx.fillRect(i * SLOT_W - 2, FLOOR_Y, 4, 70)
 
-  board.layout.pegs.forEach((p, i) => drawPeg(ctx, p.x, p.y, p.r, board.pegGlow.get(i) ?? 0, board.pegGhost.has(i)))
+  board.layout.zones.forEach((zone, i) => drawZone(ctx, zone, board.zoneGlow.get(i) ?? 0))
+  board.layout.gates.forEach((g, i) => drawGate(ctx, g, board.gateGlow.get(i) ?? 0))
+  board.layout.pegs.forEach((p, i) =>
+    drawPeg(ctx, p, board.pegBodies[i]?.angle ?? 0, board.pegGlow.get(i) ?? 0, board.pegGhost.has(i)),
+  )
   for (const b of board.bumpers) {
     drawCircle(ctx, b.body.position.x, b.body.position.y, BUMPER_R, COLORS.bumper, 22)
     drawCircle(ctx, b.body.position.x, b.body.position.y, BUMPER_R * 0.45, '#ffd1fb')
@@ -146,7 +272,10 @@ const drawBoard = (ctx: CanvasRenderingContext2D, board: Board): void => {
     ctx.fillRect(-35, -4, 70, 8)
     ctx.restore()
   }
-  for (const ball of board.balls) drawCircle(ctx, ball.position.x, ball.position.y, BALL_R, COLORS.ball, 14)
+  for (const ball of board.balls) {
+    const color = ballOwner(board, ball) === 'enemy' ? COLORS.enemyBall : COLORS.ball
+    drawCircle(ctx, ball.position.x, ball.position.y, BALL_R, color, 14)
+  }
 }
 
 const drawHud = (ctx: CanvasRenderingContext2D, game: GameState): void => {
@@ -158,8 +287,70 @@ const drawHud = (ctx: CanvasRenderingContext2D, game: GameState): void => {
   drawText(ctx, `${encounter.name}${rage}`, W / 2, 46, 11, game.enrage > 0 ? COLORS.bad : COLORS.dim, 'center')
 }
 
+const drawToolBar = (ctx: CanvasRenderingContext2D, game: GameState): void => {
+  if (game.phase !== 'playing') return
+  ownedTools(game.stats.pegTools).forEach((tool, i) => {
+    const rect = toolChipRect(i)
+    const isArmed = game.armed?.tool === tool.id
+    ctx.globalAlpha = (game.toolCharges[tool.id] ?? 0) > 0 ? 1 : 0.35
+    ctx.fillStyle = isArmed ? tool.color : COLORS.card
+    ctx.strokeStyle = tool.color
+    ctx.lineWidth = 2
+    ctx.fillRect(rect.x, rect.y, rect.w, rect.h)
+    ctx.strokeRect(rect.x, rect.y, rect.w, rect.h)
+    const textColor = isArmed ? COLORS.bg : tool.color
+    drawText(ctx, `${i + 1} ${tool.label}`, rect.x + rect.w / 2, rect.y + 11, 9, textColor, 'center')
+    drawText(ctx, `x${game.toolCharges[tool.id] ?? 0}`, rect.x + rect.w / 2, rect.y + 22, 9, textColor, 'center')
+    ctx.globalAlpha = 1
+  })
+}
+
+const editHint = (game: GameState, board: Board): string => {
+  if (!game.armed) return ''
+  if (board.balls.length > 0) return 'Wait for the ball to land'
+  const tool = pegTool(game.armed.tool)
+  if (tool.id === 'add') return `${tool.label}: click an empty spot  (Esc cancels)`
+  if (tool.reach !== undefined && game.armed.picked !== null) return `${tool.label}: click where it goes  (Esc cancels)`
+  return `${tool.label}: click a peg  (Esc cancels)`
+}
+
+// Preview of what the armed tool would do at the cursor. Green = legal, red = not.
+const drawEditPreview = (ctx: CanvasRenderingContext2D, game: GameState, board: Board): void => {
+  const armed = game.armed
+  if (game.phase !== 'playing' || !armed) return
+  drawText(ctx, editHint(game, board), W / 2, 112, 11, COLORS.text, 'center')
+  const tool = pegTool(armed.tool)
+  const layout = board.layout
+  const { aimX: x, aimY: y } = game
+  const legalColor = (ok: boolean): string => (ok ? COLORS.good : COLORS.bad)
+
+  if (tool.id === 'add') {
+    const ok = applyPegEdit(layout, { type: 'add', x, y }) !== null
+    ctx.globalAlpha = 0.7
+    drawCircle(ctx, x, y, PEG_R, legalColor(ok))
+    ctx.globalAlpha = 1
+    return
+  }
+  const picked = armed.picked !== null ? layout.pegs[armed.picked] : undefined
+  if (picked && tool.reach !== undefined) {
+    drawRing(ctx, picked.x, picked.y, tool.reach, tool.color, true)
+    drawRing(ctx, picked.x, picked.y, PEG_R + 5, tool.color)
+    const target = clampReach(picked, x, y, tool.reach)
+    const ok = applyPegEdit(layout, { type: 'move', index: armed.picked ?? -1, ...target }) !== null
+    ctx.globalAlpha = 0.7
+    drawCircle(ctx, target.x, target.y, PEG_R, legalColor(ok))
+    ctx.globalAlpha = 1
+    return
+  }
+  const index = nearestPeg(layout, x, y)
+  if (index === null) return
+  const peg = layout.pegs[index]
+  const ok = tool.reach !== undefined || resolveToolClick(layout, armed, x, y).edit !== null
+  drawRing(ctx, peg.x, peg.y, PEG_R + 6, ok ? tool.color : COLORS.bad)
+}
+
 const drawAim = (ctx: CanvasRenderingContext2D, game: GameState): void => {
-  if (game.phase !== 'playing' || game.ballsLeft <= 0) return
+  if (game.phase !== 'playing' || game.ballsLeft <= 0 || game.armed) return
   ctx.save()
   ctx.strokeStyle = COLORS.dim
   ctx.setLineDash([4, 6])
@@ -265,6 +456,7 @@ export const draw = (
   ctx.translate(-camera.x, -camera.y)
   drawBoard(ctx, board)
   drawAim(ctx, game)
+  drawEditPreview(ctx, game, board)
   for (const p of fx.particles) {
     ctx.globalAlpha = Math.max(0, p.life)
     drawCircle(ctx, p.x, p.y, 2.5, p.color)
@@ -278,6 +470,7 @@ export const draw = (
   ctx.restore()
 
   drawHud(ctx, game)
+  drawToolBar(ctx, game)
   drawOverlay(ctx, game)
   ctx.restore()
 
