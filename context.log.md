@@ -20,6 +20,7 @@ Update the "Status" section and add a line to the "Log" section after each step.
 - AI playtester added in `sim/` (branch `feat/ai-playtester`, uncommitted). `npm run sim -- help`. See `sim/README.md`.
 - `sim/` still models the old flat counterattack. It does not yet model foe ball drops, gate split or charge scoring, zone power or peg tools. Its win rates do not reflect `feat/iterate-r1` balance.
 - First sim findings (default balance): fresh-save win rate is 1-10% for all bots. The boss clears 0-22%. With meta upgrades, the median first win is run 5.
+- Background music added (`src/music.ts`, branch `feat/background-music`). Synthesized in WebAudio, no asset files. Tracks: title, battle (speeds up with enrage), boss, shop/victory; silent on run over. Muffled during kill-shot slow-mo. `M` toggles it (saved in `localStorage` key `plinko-wars-music`). Foe balls play a low detuned sawtooth growl on peg and bumper hits (`Fx.growl`); peg growls fall in pitch per hit, hero beeps rise.
 - Deploy target: https://plinko-wars.lab.pocs.plural.sh on the ekslab `mgmt` cluster, through Plural CD from `pluralsh-demos/plrl-eksdemo-mgmt` (`bootstrap/apps/plinko-wars.yaml`). Not live until that repo's PR merges.
 
 ## Environment
@@ -72,6 +73,8 @@ The cluster pulls the image without credentials, so the GHCR package must be pub
 
 - 2026-12-01: Initial commit `63c1869`. Context log filled out.
 - 2026-12-02: Added headless AI playtester (`sim/`) with batch, compare, items, sweep, tune, and campaign commands.
+- 2026-12-02: Added procedural background music with an M key toggle.
+- 2026-12-02: Foe-ball bounces use a darker growl than hero-ball beeps.
 - 2026-12-02: Wired deploy to plinko-wars.lab.pocs.plural.sh. Added the ServiceDeployment and ingress stack in plrl-eksdemo-mgmt.
 - 2026-12-02: Integrated enemy drops from `feat/enemy-drops-r1-v3` (pure `src/duel.ts`, mirrored foe bin values, per-foe aim). Added hero/foe collision filtering. Dropped the variant's Vitest suite. typecheck and build pass.
 - 2026-12-02: Integrated board zones from `feat/board-zones-r1-v2`. Bad zones are skipped instead of thrown, stacked power caps at x2, zone RNG draws stay last. Zones move foe balls; power only helps hero balls. Dropped Vitest. typecheck and build pass.

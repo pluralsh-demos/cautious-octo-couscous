@@ -1,8 +1,11 @@
+import { resumeAudio } from './audio'
 import { Board, BoardEvents, ResolvedBall, ballsNearFloor, createBoard, dropBall, rebuildBoard, stepBoard } from './board'
 import {
   BALL_R,
   CLEAR_HEAL,
   ENEMY_ATTACK_DELAY_FRAMES,
+  FOE_PEG_PITCH_BASE_HZ,
+  FOE_PEG_PITCH_MAX_STEPS,
   PEG_PITCH_BASE_HZ,
   PEG_PITCH_MAX_STEPS,
   SLOT_W,
@@ -20,6 +23,7 @@ import { DropOutcome, pickEnemyDropX, previewDrop, resolveDrop, tickQueue } from
 import { Fx, pegHitPitch } from './fx'
 import { Layout, generateLayout } from './layout'
 import { applyMeta, buyMeta, META_UPGRADES, settleRun, startingRelics } from './meta'
+import { Music, type TrackName } from './music'
 import { applyPegEdits, ownedTools, resolveToolClick, spendTool } from './pegEdits'
 import { Camera, GATE_COLORS, ZONE_STYLES, buttonRect, draw, hitRect, listCardRect, toolChipRect } from './render'
 import { createRng, shuffle } from './rng'
@@ -33,18 +37,21 @@ const ctx = canvas?.getContext('2d')
 if (!canvas || !ctx) throw new Error('Canvas #game not found')
 
 const fx = new Fx()
+const music = new Music()
 const story = new Story()
 let floaters: FloatingText[] = []
 let pendingDrops: number[] = []
 
 const boardEvents: BoardEvents = {
-  onBumperHit: (x, y) => {
+  onBumperHit: (x, y, owner) => {
     fx.burst(x, y, '#ff3df2', 10)
     fx.kick(3)
-    fx.beep(520 + Math.random() * 300)
+    if (owner === 'enemy') fx.growl(110 + Math.random() * 40, 0.16)
+    else fx.beep(520 + Math.random() * 300)
   },
-  onPegHit: (_x, _y, hitCount) => {
-    fx.beep(pegHitPitch(hitCount, PEG_PITCH_BASE_HZ, PEG_PITCH_MAX_STEPS), 0.05)
+  onPegHit: (_x, _y, hitCount, owner) => {
+    if (owner === 'enemy') fx.growl(pegHitPitch(hitCount, FOE_PEG_PITCH_BASE_HZ, FOE_PEG_PITCH_MAX_STEPS, -1), 0.09)
+    else fx.beep(pegHitPitch(hitCount, PEG_PITCH_BASE_HZ, PEG_PITCH_MAX_STEPS), 0.05)
   },
   onZoneEnter: (zone, x, y) => {
     fx.burst(x, y, ZONE_STYLES[zone.kind].color, zone.kind === 'power' ? 12 : 6)
@@ -224,6 +231,20 @@ const checkEncounterEnd = (): void => {
   fx.beep(200, 0.3)
 }
 
+const trackFor = (): TrackName | null => {
+  switch (game.phase) {
+    case 'title':
+      return 'title'
+    case 'playing':
+      return ENCOUNTERS[game.encounter].isBoss ? 'boss' : 'battle'
+    case 'shop':
+    case 'victory':
+      return 'shop'
+    case 'over':
+      return null
+  }
+}
+
 const tick = (): void => {
   fx.update()
   story.update()
@@ -325,6 +346,7 @@ const handleClick = (event: MouseEvent): void => {
 }
 
 const handleKey = (event: KeyboardEvent): void => {
+  if (event.key === 'm' || event.key === 'M') return music.toggle()
   const isConfirm = event.key === 'Enter' || event.key === ' '
   const digit = Number(event.key) - 1
 
@@ -361,6 +383,14 @@ canvas.addEventListener('contextmenu', (event) => {
 canvas.addEventListener('click', handleClick)
 window.addEventListener('keydown', handleKey)
 
+// Browsers only allow audio after a user gesture.
+const unlockAudio = (): void => {
+  resumeAudio()
+  music.unlock()
+}
+window.addEventListener('pointerdown', unlockAudio)
+window.addEventListener('keydown', unlockAudio)
+
 const findKillShot = (): ResolvedBall | undefined => {
   if (game.phase !== 'playing' || game.enemyHp <= 0) return undefined
   return ballsNearFloor(board, SLOWMO_ZONE_Y).find((ball) => ball.owner === 'player' && scoreFor(ball).damage >= game.enemyHp)
@@ -388,7 +418,10 @@ const frame = (now: number): void => {
     tick()
     accumulator -= STEP_MS
   }
-  draw(ctx, game, board, fx, floaters, story, camera)
+  music.play(trackFor())
+  music.setIntensity(game.phase === 'playing' ? game.enrage : 0)
+  music.setTimeScale(timeScale)
+  draw(ctx, game, board, fx, floaters, story, camera, music.enabled)
   requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)
