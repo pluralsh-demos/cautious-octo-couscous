@@ -20,10 +20,17 @@ import {
   STUCK_FRAMES,
   STUCK_NUDGE_FRAMES,
   STUCK_SPEED,
+  STICKY_DAMPING,
+  SUPER_BOUNCE_RESTITUTION,
   W,
+  WELL_PULL,
+  WELL_RADIUS,
+  WINDMILL_LENGTH,
+  WINDMILL_SPEED,
+  WINDMILL_THICKNESS,
 } from './config'
-import type { GateKind, Layout } from './layout'
-import type { RunStats, Side } from './types'
+import type { GateKind, Layout, Peg } from './layout'
+import type { PegKind, RunStats, Side } from './types'
 import { BallZoneState, Zone, initialBallZoneState, sanitizeZones, stepBallZones } from './zones'
 
 const { Engine, Bodies, Body, Composite, Events, Query } = Matter
@@ -59,6 +66,7 @@ export interface BumperBody {
 
 export interface Board {
   engine: Matter.Engine
+  /** The layout the bodies were built from: base layout plus the foe's peg edits. */
   layout: Layout
   spinners: SpinnerBody[]
   bumpers: BumperBody[]
@@ -67,6 +75,8 @@ export interface Board {
   hits: Map<number, number>
   pegHits: Map<number, number>
   pegBodies: Matter.Body[]
+  windmills: SpinnerBody[]
+  wells: Matter.Body[]
   pegIndex: Map<number, number>
   pegGlow: Map<number, number>
   pegGhost: Map<number, number>
@@ -117,10 +127,11 @@ export const createBoard = (rawLayout: Layout, events: BoardEvents): Board => {
   const layout: Layout = { ...rawLayout, zones: sanitizeZones(rawLayout.zones ?? []) }
   const engine = Engine.create({ gravity: { x: 0, y: GRAVITY_Y } })
   const statics: Matter.Body[] = []
-  // matter-js uses the max restitution of a pair. Zero lets ball upgrades control peg bounce.
-  const pegBodies = layout.pegs.map((p) =>
-    Bodies.circle(p.x, p.y, p.r, { ...staticOptions, restitution: 0, label: 'peg' }),
-  )
+  const pegBodies = layout.pegs.map(createPegBody)
+  const windmills = pegBodies
+    .filter((_, i) => pegKind(layout.pegs[i]) === 'windmill')
+    .map((body, i) => ({ body, speed: WINDMILL_SPEED * (i % 2 === 0 ? 1 : -1) }))
+  const wells = pegBodies.filter((_, i) => pegKind(layout.pegs[i]) === 'well')
   const pegIndex = new Map(pegBodies.map((peg, i) => [peg.id, i]))
   statics.push(...pegBodies)
   const bumpers = layout.bumpers.map((b, i) => ({
@@ -163,6 +174,8 @@ export const createBoard = (rawLayout: Layout, events: BoardEvents): Board => {
     hits: new Map(),
     pegHits: new Map(),
     pegBodies,
+    windmills,
+    wells,
     pegIndex,
     pegGlow: new Map(),
     pegGhost: new Map(),
@@ -195,6 +208,51 @@ export const createBoard = (rawLayout: Layout, events: BoardEvents): Board => {
   return board
 }
 
+const pegKind = (peg: Peg | undefined): PegKind => peg?.kind ?? 'normal'
+
+// Every edited peg is still labelled 'peg', so hits, glow, pitch and ghosting
+// work the same. The kind only changes the body shape and the hit reaction.
+const createPegBody = (p: Peg): Matter.Body => {
+  // matter-js uses the max restitution of a pair. Zero lets ball upgrades control peg bounce.
+  const options = { ...staticOptions, restitution: 0, label: 'peg' }
+  switch (pegKind(p)) {
+    case 'windmill':
+      return Bodies.rectangle(p.x, p.y, WINDMILL_LENGTH, WINDMILL_THICKNESS, options)
+    case 'super': {
+      // Body.setStatic forces restitution to 0 when the body is created, so set it afterwards.
+      const body = Bodies.circle(p.x, p.y, p.r, options)
+      body.restitution = SUPER_BOUNCE_RESTITUTION
+      return body
+    }
+    default:
+      return Bodies.circle(p.x, p.y, p.r, options)
+  }
+}
+
+/** Board-space gravity-well pull on a body, as a force (same units as matter gravity). */
+export const wellForce = (
+  well: { x: number; y: number },
+  ball: { x: number; y: number },
+  mass: number,
+): { x: number; y: number } => {
+  const dx = well.x - ball.x
+  const dy = well.y - ball.y
+  const d = Math.hypot(dx, dy)
+  if (d >= WELL_RADIUS || d < 1) return { x: 0, y: 0 }
+  // matter-js gravity force is mass × gravity.y × 0.001, so WELL_PULL is a multiple of board gravity.
+  const magnitude = mass * 0.001 * GRAVITY_Y * WELL_PULL * (1 - d / WELL_RADIUS)
+  return { x: (dx / d) * magnitude, y: (dy / d) * magnitude }
+}
+
+const pullTowardWells = (board: Board): void => {
+  for (const well of board.wells) {
+    for (const ball of board.balls) {
+      const force = wellForce(well.position, ball.position, ball.mass)
+      if (force.x !== 0 || force.y !== 0) Body.applyForce(ball, ball.position, force)
+    }
+  }
+}
+
 const handleBumperHit = (board: Board, ball: Matter.Body, events: BoardEvents): void => {
   board.hits.set(ball.id, (board.hits.get(ball.id) ?? 0) + 1)
   events.onBumperHit(ball.position.x, ball.position.y)
@@ -205,7 +263,25 @@ const handlePegHit = (board: Board, ball: Matter.Body, peg: Matter.Body, events:
   board.pegHits.set(ball.id, count)
   const index = board.pegIndex.get(peg.id)
   if (index !== undefined) board.pegGlow.set(index, PEG_GLOW_FRAMES)
+  if (index !== undefined && pegKind(board.layout.pegs[index]) === 'sticky') {
+    Body.setVelocity(ball, { x: ball.velocity.x * STICKY_DAMPING, y: ball.velocity.y * STICKY_DAMPING })
+  }
   events.onPegHit(peg.position.x, peg.position.y, count)
+}
+
+/**
+ * Build a fresh board for an edited layout. Only call this with no ball in
+ * flight. Slot values, spinner angles, bumper positions and the hazard clock
+ * carry over, so a boss reshuffle or bumper sway does not reset on an edit.
+ * A rebuild never drops, scores or resolves a ball, so it can't earn the foe a drop.
+ */
+export const rebuildBoard = (old: Board, layout: Layout, events: BoardEvents): Board => {
+  const board = createBoard(layout, events)
+  board.slotValues = [...old.slotValues]
+  board.frame = old.frame
+  board.spinners.forEach((s, i) => setAngle(s.body, old.spinners[i]?.body.angle ?? 0, false))
+  board.bumpers.forEach((b, i) => setPosition(b.body, old.bumpers[i]?.body.position ?? b.body.position, false))
+  return board
 }
 
 // Each ball (and each split copy) triggers a given gate at most once. Gates only affect hero balls.
@@ -292,7 +368,9 @@ export const dropBall = (board: Board, x: number, stats: RunStats, owner: Side =
 }
 
 const moveHazards = (board: Board, time: number): void => {
-  for (const s of board.spinners) setAngle(s.body, s.body.angle + s.speed / PHYSICS_SUBSTEPS, true)
+  for (const s of [...board.spinners, ...board.windmills]) {
+    setAngle(s.body, s.body.angle + s.speed / PHYSICS_SUBSTEPS, true)
+  }
   if (!board.layout.sway) return
   for (const b of board.bumpers) {
     const x = b.baseX + Math.sin(time * BOSS_SWAY_SPEED + b.phase) * BOSS_SWAY_AMPLITUDE
@@ -354,6 +432,7 @@ const stepPhysics = (board: Board): void => {
   const subStepMs = STEP_MS / PHYSICS_SUBSTEPS
   for (let i = 1; i <= PHYSICS_SUBSTEPS; i++) {
     moveHazards(board, board.frame + i / PHYSICS_SUBSTEPS)
+    pullTowardWells(board)
     Engine.update(board.engine, subStepMs)
     splitBalls(board)
     capBallSpeeds(board.balls)

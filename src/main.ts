@@ -1,4 +1,4 @@
-import { Board, ResolvedBall, ballsNearFloor, createBoard, dropBall, stepBoard } from './board'
+import { Board, BoardEvents, ResolvedBall, ballsNearFloor, createBoard, dropBall, rebuildBoard, stepBoard } from './board'
 import {
   BALL_R,
   CLEAR_HEAL,
@@ -18,13 +18,14 @@ import {
 import { ENCOUNTERS } from './encounters'
 import { DropOutcome, earnsFoeDrop, pickEnemyDropX, previewDrop, resolveDrop, tickQueue } from './duel'
 import { Fx, pegHitPitch } from './fx'
-import { generateLayout } from './layout'
+import { Layout, generateLayout } from './layout'
 import { applyMeta, buyMeta, META_UPGRADES, settleRun, startingRelics } from './meta'
-import { Camera, GATE_COLORS, ZONE_STYLES, buttonRect, draw, hitRect, listCardRect } from './render'
+import { applyPegEdits, ownedTools, resolveToolClick, spendTool } from './pegEdits'
+import { Camera, GATE_COLORS, ZONE_STYLES, buttonRect, draw, hitRect, listCardRect, toolChipRect } from './render'
 import { createRng, shuffle } from './rng'
 import { loadMeta, saveMeta } from './storage'
 import { Story } from './story'
-import type { FloatingText, GameState } from './types'
+import type { FloatingText, GameState, PegToolId } from './types'
 import { INITIAL_STATS, pickShopOffers } from './upgrades'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#game')
@@ -36,26 +37,33 @@ const story = new Story()
 let floaters: FloatingText[] = []
 let pendingDrops: number[] = []
 
-const newBoard = (encounter: number, runSeed: number): Board =>
-  createBoard(generateLayout(createRng(runSeed + encounter), encounter + 1, ENCOUNTERS[encounter].isBoss), {
-    onBumperHit: (x, y) => {
-      fx.burst(x, y, '#ff3df2', 10)
-      fx.kick(3)
-      fx.beep(520 + Math.random() * 300)
-    },
-    onPegHit: (_x, _y, hitCount) => {
-      fx.beep(pegHitPitch(hitCount, PEG_PITCH_BASE_HZ, PEG_PITCH_MAX_STEPS), 0.05)
-    },
-    onZoneEnter: (zone, x, y) => {
-      fx.burst(x, y, ZONE_STYLES[zone.kind].color, zone.kind === 'power' ? 12 : 6)
-      fx.beep(ZONE_STYLES[zone.kind].pitch, 0.06)
-    },
-    onGateHit: (x, y, kind) => {
-      fx.burst(x, y, GATE_COLORS[kind], 12)
-      fx.beep(kind === 'split' ? 880 : 740, 0.1)
-      floaters.push({ x, y: y - 12, text: kind === 'split' ? 'SPLIT' : '+CHARGE', life: 1 })
-    },
-  })
+const boardEvents: BoardEvents = {
+  onBumperHit: (x, y) => {
+    fx.burst(x, y, '#ff3df2', 10)
+    fx.kick(3)
+    fx.beep(520 + Math.random() * 300)
+  },
+  onPegHit: (_x, _y, hitCount) => {
+    fx.beep(pegHitPitch(hitCount, PEG_PITCH_BASE_HZ, PEG_PITCH_MAX_STEPS), 0.05)
+  },
+  onZoneEnter: (zone, x, y) => {
+    fx.burst(x, y, ZONE_STYLES[zone.kind].color, zone.kind === 'power' ? 12 : 6)
+    fx.beep(ZONE_STYLES[zone.kind].pitch, 0.06)
+  },
+  onGateHit: (x, y, kind) => {
+    fx.burst(x, y, GATE_COLORS[kind], 12)
+    fx.beep(kind === 'split' ? 880 : 740, 0.1)
+    floaters.push({ x, y: y - 12, text: kind === 'split' ? 'SPLIT' : '+CHARGE', life: 1 })
+  },
+}
+
+// The seeded layout is the base. Peg edits never touch it: the live board is
+// rebuilt from applyPegEdits(base, game.pegEdits) after every edit.
+let baseLayout: Layout
+const newBoard = (encounter: number, runSeed: number): Board => {
+  baseLayout = generateLayout(createRng(runSeed + encounter), encounter + 1, ENCOUNTERS[encounter].isBoss)
+  return createBoard(baseLayout, boardEvents)
+}
 
 const initialGame = (): GameState => ({
   phase: 'title',
@@ -72,6 +80,10 @@ const initialGame = (): GameState => ({
   bankGain: 0,
   runSeed: Date.now() >>> 0,
   aimX: W / 2,
+  aimY: 0,
+  toolCharges: {},
+  pegEdits: [],
+  armed: null,
 })
 
 let game = initialGame()
@@ -86,6 +98,9 @@ const startEncounter = (encounter: number): void => {
     ballsLeft: game.stats.ballsPerRound,
     enrage: 0,
     offers: [],
+    toolCharges: game.stats.pegTools,
+    pegEdits: [],
+    armed: null,
   }
   board = newBoard(encounter, game.runSeed)
   pendingDrops = []
@@ -224,6 +239,43 @@ const tick = (): void => {
   checkEncounterEnd()
 }
 
+const armTool = (id: PegToolId | undefined): void => {
+  if (!id || game.phase !== 'playing') return
+  if ((game.toolCharges[id] ?? 0) <= 0) return void fx.beep(140, 0.05)
+  const isSame = game.armed?.tool === id
+  game = { ...game, armed: isSame ? null : { tool: id, picked: null } }
+  fx.beep(isSame ? 300 : 500, 0.04)
+}
+
+const disarm = (): void => {
+  if (game.armed) game = { ...game, armed: null }
+}
+
+// Edits only happen with no ball in flight, so rebuilding the matter world is safe.
+const useArmedTool = (x: number, y: number): void => {
+  const armed = game.armed
+  if (!armed) return
+  if (board.balls.length > 0) {
+    floaters.push({ x, y, text: 'WAIT', life: 0.8 })
+    return
+  }
+  const click = resolveToolClick(board.layout, armed, x, y)
+  const charges = click.edit ? spendTool(game.toolCharges, armed.tool) : null
+  if (!click.edit || !charges) {
+    game = { ...game, armed: click.armed }
+    if (click.armed === armed) fx.beep(140, 0.05)
+    return
+  }
+  const pegEdits = [...game.pegEdits, click.edit]
+  board = rebuildBoard(board, applyPegEdits(baseLayout, pegEdits), boardEvents)
+  game = { ...game, toolCharges: charges, pegEdits, armed: null }
+  fx.burst(x, y, '#7CFC00', 12)
+  fx.beep(760, 0.08)
+}
+
+const toolChipAt = (x: number, y: number): PegToolId | undefined =>
+  ownedTools(game.stats.pegTools).find((_, i) => hitRect(toolChipRect(i), x, y))?.id
+
 const toCanvasX = (event: MouseEvent): number => {
   const rect = canvas.getBoundingClientRect()
   const x = ((event.clientX - rect.left) / rect.width) * W
@@ -259,11 +311,15 @@ const handleClick = (event: MouseEvent): void => {
       game = { ...game, phase: 'title', encounter: 0 }
       story.reset()
       return
-    case 'playing':
+    case 'playing': {
+      const chip = toolChipAt(x, y)
+      if (chip) return armTool(chip)
+      if (game.armed) return useArmedTool(x, y)
       if (game.ballsLeft <= 0) return
       dropBall(board, x, game.stats)
       game = { ...game, ballsLeft: game.ballsLeft - 1 }
       fx.beep(330, 0.05)
+    }
   }
 }
 
@@ -287,12 +343,19 @@ const handleKey = (event: KeyboardEvent): void => {
       story.reset()
       return
     case 'playing':
+      if (event.key === 'Escape') disarm()
+      else if (digit >= 0) armTool(ownedTools(game.stats.pegTools)[digit]?.id)
       return
   }
 }
 
 canvas.addEventListener('mousemove', (event) => {
-  game = { ...game, aimX: toCanvasX(event) }
+  game = { ...game, aimX: toCanvasX(event), aimY: toBoardY(event) }
+})
+canvas.addEventListener('contextmenu', (event) => {
+  if (game.phase !== 'playing' || !game.armed) return
+  event.preventDefault()
+  disarm()
 })
 canvas.addEventListener('click', handleClick)
 window.addEventListener('keydown', handleKey)

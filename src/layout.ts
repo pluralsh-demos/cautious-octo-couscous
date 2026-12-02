@@ -1,11 +1,17 @@
 import { BOSS_SWAY_AMPLITUDE, BUMPER_R, FLOOR_Y, PEG_R, SLOT_COUNT, W } from './config'
 import { Rng, range, shuffle } from './rng'
 import { Zone, placeZones, zoneCountFor } from './zones'
+import type { PegKind } from './types'
 
 export interface Circle {
   x: number
   y: number
   r: number
+}
+
+export interface Peg extends Circle {
+  /** Missing means a plain peg. Set by peg-edit transforms. */
+  kind?: PegKind
 }
 
 export interface SpinnerSpec {
@@ -30,7 +36,7 @@ export interface Gate {
 }
 
 export interface Layout {
-  pegs: Circle[]
+  pegs: Peg[]
   gates: Gate[]
   bumpers: Circle[]
   spinners: SpinnerSpec[]
@@ -88,8 +94,8 @@ const placePegs = (
   bumpers: readonly Circle[],
   spinners: readonly SpinnerSpec[],
   swayReach: number,
-): Circle[] => {
-  const pegs: Circle[] = []
+): Peg[] => {
+  const pegs: Peg[] = []
   let row = 0
   for (let y = PEG_TOP; y <= PEG_BOTTOM; y += PEG_ROW_GAP, row++) {
     const offset = row % 2 === 0 ? 0 : PEG_COL_GAP / 2
@@ -118,12 +124,23 @@ const rollSlotValues = (rng: Rng): number[] => {
   return shuffle(rng, [0, 10, ...picked])
 }
 
+/** True if two pegs can hold a gate: `b` is the right-hand neighbour of `a` in the same row. */
+export const isGatePair = (a: Circle, b: Circle): boolean =>
+  b.x > a.x && b.x - a.x <= GATE_MAX_DX && Math.abs(b.y - a.y) <= GATE_MAX_DY
+
+/** A gate between pegs `left` and `right`, or null if they are no longer neighbours. */
+export const gateBetween = (pegs: readonly Circle[], left: number, right: number, kind: GateKind): Gate | null => {
+  const a = pegs[left]
+  const b = pegs[right]
+  if (!a || !b || !isGatePair(a, b)) return null
+  return { x1: a.x, y1: a.y, x2: b.x, y2: b.y, kind, pegs: [left, right] }
+}
+
 // Neighbour pegs in one row, in array order. Each peg is used by at most one gate.
 const placeGates = (rng: Rng, pegs: readonly Circle[]): Gate[] => {
   const pairs = pegs.slice(1).flatMap((b, i) => {
     const a = pegs[i]
-    const isNeighbour = b.x > a.x && b.x - a.x <= GATE_MAX_DX && Math.abs(b.y - a.y) <= GATE_MAX_DY
-    return isNeighbour ? [i] : []
+    return isGatePair(a, b) ? [i] : []
   })
   const used = new Set<number>()
   const gates: Gate[] = []
@@ -132,9 +149,8 @@ const placeGates = (rng: Rng, pegs: readonly Circle[]): Gate[] => {
     if (used.has(i) || used.has(i + 1)) continue
     used.add(i)
     used.add(i + 1)
-    const a = pegs[i]
-    const b = pegs[i + 1]
-    gates.push({ x1: a.x, y1: a.y, x2: b.x, y2: b.y, kind: GATE_KINDS[gates.length % GATE_KINDS.length], pegs: [i, i + 1] })
+    const gate = gateBetween(pegs, i, i + 1, GATE_KINDS[gates.length % GATE_KINDS.length])
+    if (gate) gates.push(gate)
   }
   return gates
 }

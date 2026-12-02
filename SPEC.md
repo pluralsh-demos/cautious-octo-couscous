@@ -108,6 +108,16 @@ The plinko result drives the story. A ball that lands in a slot deals damage to 
 | Boss Breaker | 45 | +0.5 to `bossDamage` |
 | Potion | 15 | Heal 20 HP |
 | Iron Armor | 40 | +1 armor |
+| Peg Tweezers | 15 | Each foe: 2 nudge charges |
+| Peg Crowbar | 25 | Each foe: 1 shove charge |
+| Peg Pliers | 20 | Each foe: 2 pluck (remove) charges |
+| Peg Seeds | 20 | Each foe: 2 plant (add) charges |
+| Windmill Kit | 30 | Each foe: 1 windmill charge |
+| Glue Pot | 25 | Each foe: 1 sticky charge |
+| Gravity Stone | 35 | Each foe: 1 gravity-well charge |
+| Spring Coil | 25 | Each foe: 1 super-bounce charge |
+
+The 8 peg-tool items are relics: they stack, and their charges refill at the start of every foe (section 4.8). Starting Relic can roll them.
 
 Price = `base × (1 + 0.25 × encounterIndex)`. Each shop shows 4 random items. Each item can be bought once per visit.
 
@@ -127,11 +137,40 @@ Price = `base × (1 + 0.25 × encounterIndex)`. Each shop shows 4 random items. 
 - A win adds a bonus: `× 1.5`.
 - The save also keeps the best `totalEarned` and the win count.
 
-### 4.8 Controls
+### 4.8 Peg editing (`src/pegEdits.ts`)
+
+- Peg-tool relics give `stats.pegTools`: charges per tool per foe. At each foe start, `toolCharges = stats.pegTools`.
+- Owned tools show as chips under the HUD. Key `1`–`8` or a click arms a tool. `Esc`, right-click, or the same key disarms. A chip with 0 charges stays in place but is dimmed, so hotkeys do not shift.
+- An edit needs no ball in flight. A legal edit spends 1 charge and disarms. An illegal click spends nothing and keeps the tool armed.
+- The preview shows green for a legal spot and red for an illegal one.
+
+| Tool | Click | Effect |
+|------|-------|--------|
+| Nudge | Peg, then target | Move the peg up to 28px |
+| Shove | Peg, then target | Move the peg up to 110px |
+| Pluck | Peg | Remove the peg |
+| Plant | Empty spot | Add a plain peg |
+| Mill | Peg | Peg becomes a 40px bar that spins |
+| Glue | Peg | A ball that hits it keeps 15% of its speed |
+| Well | Peg | Pulls balls within 85px. Pull is up to 1.0× board gravity (`WELL_PULL` = 1.0) at the center and fades to 0 at the edge. |
+| Spring | Peg | Peg restitution 1.3. Set on the body after it is created, because matter-js `Body.setStatic` resets a static body's restitution to 0. |
+
+- **Legal spot:** y from 120 to `FLOOR_Y − 45`, 16px from the walls (plus the peg's reach).
+  - **Ball passage:** clear of other pegs by `reachA + reachB + 18` (one ball width), where reach is 5 for a peg and 20 for a windmill (half its blade). Clear of spinners by `w/2 + reach + 18`. Bumpers need `r + reach + 18` in y, or that much plus the boss sway (30px) in x.
+  - **Gates:** a planted, moved or windmill peg stays `reach + 9` (a ball radius) away from any gate it is not part of.
+  - **Zones:** a planted, moved or windmill peg (reach + a ball radius) must sit fully inside or fully outside each zone. A peg on a zone edge would make a ball flicker in and out and re-trigger entry effects.
+  - The preview colours (green / red) use the same check.
+- **Gates follow their pegs.** Gates store peg indices. Pluck drops the gates on that peg and shifts higher indices. Moving a gate peg recomputes the gate, or drops it if the two pegs are no longer neighbours. Turning a gate peg into a windmill drops the gate.
+- A transform to the kind the peg already has is illegal. Moved pegs keep their kind.
+- Edits last until the foe ends. The next foe gets a fresh seeded board.
+- **Architecture:** edits are event-sourced. The seeded layout never changes. `GameState.pegEdits` logs each edit, and `applyPegEdits(base, log)` gives the same layout every time. After each edit, `rebuildBoard` builds a new matter-js world from the edited layout. Slot values, spinner angles, bumper positions and the hazard clock carry over. Edited pegs keep the `peg` label, so hit counts, glow, pitch and ghosting work as before.
+- Peg edits never drop, score or resolve a ball, so they never earn the foe a drop. Edited pegs (wells, windmills, glue, springs) act on foe balls too, like zones.
+
+### 4.9 Controls
 
 | Phase | Mouse | Keyboard |
 |-------|-------|----------|
-| Playing | Move = aim. Click = drop. | none |
+| Playing | Move = aim. Click = drop, or use the armed peg tool. Click a chip = arm. Right-click = disarm. | 1–8 arm a peg tool. Esc disarms. |
 | Shop | Click card = buy. Click button = next foe. | 1–4 buy. Enter or Space = next foe. |
 | Title | Click card = buy. Click button = start. | 1–5 buy. Enter or Space = start. |
 | Over / Victory | Click | Enter or Space |
@@ -144,7 +183,8 @@ src/
   board.ts       matter-js world: create, drop, step, resolve balls
   layout.ts      Pure random board generator
   encounters.ts  Foe table
-  upgrades.ts    Shop items, offers, slot-point formula
+  upgrades.ts    Shop items (incl. peg-tool relics), offers, slot-point formula
+  pegEdits.ts    Pure peg-edit rules: tools, edit log replay, legality, click state machine
   meta.ts        Permanent upgrades, buy, settle run
   storage.ts     Load and save meta (validated JSON)
   story.ts       Story panel: animation state and drawing
@@ -163,7 +203,7 @@ Key points:
 - **Fixed timestep.** The loop runs `tick()` at 60 Hz from an accumulator. Rendering runs once per frame.
 - **State.** `GameState` is read-only data. Transitions replace it with a spread copy. The matter-js board, `Fx`, `Story`, and the floater lists are mutable.
 - **Coordinates.** All board code uses board space (0–720). The story panel is 200px above it. Render uses `ctx.translate(0, STORY_H)`. Mouse Y is shifted by `STORY_H` for hit tests.
-- **Pure modules.** `rng`, `layout`, `zones`, `upgrades`, `meta`, and `storage` parsing have no DOM or physics dependency (except `storage` using `localStorage`).
+- **Pure modules.** `rng`, `layout`, `zones`, `pegEdits`, `upgrades`, `meta`, and `storage` parsing have no DOM or physics dependency (except `storage` using `localStorage`).
 
 ## 6. Decisions and reasons
 
@@ -193,6 +233,10 @@ Key points:
 | 22 | Stacked power zones cap at ×2 per ball; bad zones are skipped, not thrown | Keeps boss layouts (3 zones) from producing runaway hits. A layout bug must not crash a run. |
 | 23 | Charge = extra bumper hit; power zones multiply; split copies never earn the foe a drop | Charge stays additive and upgrade-aware, the zone cap still bounds the result, and splitting can't double the foe's attacks. |
 | 24 | Gates affect hero balls only | Gates are a hero tool. Splitting or charging foe balls would make them a hazard to avoid instead. |
+| 25 | Peg edits are an event log replayed over the seeded layout. Each edit rebuilds the board. | AI choice. Keeps layout logic pure and testable. Avoids live mutation of matter-js bodies. Edits are only allowed with no ball in flight, so a rebuild is safe. |
+| 26 | Peg tools are per-foe charges from shop relics, not a new phase | AI choice. Reuses the shop, the upgrade `apply` and Starting Relic. Not confirmed by the owner. |
+| 27 | Gravity well pull lowered to 1.0× board gravity | 1.6 (really ~2.5× board gravity, because the old formula ignored `GRAVITY_Y`) made a well next to the x10 slot too strong. |
+| 28 | Edits keep one ball width of passage, and keep gates and zones intact | Grafted v2's passage check so no edit can trap a ball. Gates follow their pegs instead of floating free. |
 
 ## 7. Known risks and open items
 
@@ -224,6 +268,8 @@ Key points:
 | `BOSS_SWAY_AMPLITUDE`, `BOSS_SWAY_SPEED` | `config.ts` | Boss hazard strength |
 | `WIN_BANK_MULTIPLIER` | `config.ts` | Win bonus |
 | Meta `cost` functions | `meta.ts` | Unlock pace |
+| `PEG_*_REACH`, `WELL_*`, `STICKY_DAMPING`, `SUPER_BOUNCE_RESTITUTION`, `WINDMILL_*` | `config.ts` | Peg tool strength |
+| Peg relic prices and charges | `upgrades.ts` | Peg tool economy |
 
 ## 9. Suggested next steps
 
