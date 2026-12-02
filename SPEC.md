@@ -2,13 +2,10 @@
 
 ## 1. Status
 
-- The code is written. It was **never compiled, run, or played**.
-- The build environment (Strands Box) blocked `node` and `npm`. Volta could not read its platform file.
+- The code is written. It was **never run, or played**.
 - First actions for the next owner:
-  1. `npm install`
-  2. `npm run typecheck`. Fix any type errors.
-  3. `npm run dev`. Play one full run.
-  4. Tune the balance (see section 8).
+  1. `npm run dev`. Play one full run.
+  2. Tune the balance (see section 8).
 - There are no automated tests. Coverage is 0%. The team target is 80%.
 
 ## 2. Concept

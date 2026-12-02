@@ -1,19 +1,26 @@
-import { Board, ResolvedBall, createBoard, dropBall, stepBoard } from './board'
+import { Board, ResolvedBall, ballsNearFloor, createBoard, dropBall, stepBoard } from './board'
 import {
   BALL_R,
   CLEAR_HEAL,
   ENEMY_ATTACK_DELAY_FRAMES,
   ENRAGE_STEP,
+  PEG_PITCH_BASE_HZ,
+  PEG_PITCH_MAX_STEPS,
   SLOT_W,
+  SLOWMO_EASE,
+  SLOWMO_TIME_SCALE,
+  SLOWMO_ZONE_Y,
+  SLOWMO_ZOOM,
   STEP_MS,
+  H,
   STORY_H,
   W,
 } from './config'
 import { ENCOUNTERS } from './encounters'
-import { Fx } from './fx'
+import { Fx, pegHitPitch } from './fx'
 import { generateLayout } from './layout'
 import { applyMeta, buyMeta, META_UPGRADES, settleRun, startingCoins } from './meta'
-import { buttonRect, draw, hitRect, listCardRect } from './render'
+import { Camera, buttonRect, draw, hitRect, listCardRect } from './render'
 import { createRng, shuffle } from './rng'
 import { loadMeta, saveMeta } from './storage'
 import { Story } from './story'
@@ -30,10 +37,15 @@ let floaters: FloatingText[] = []
 let pendingAttacks: number[] = []
 
 const newBoard = (encounter: number, runSeed: number): Board =>
-  createBoard(generateLayout(createRng(runSeed + encounter), encounter + 1, ENCOUNTERS[encounter].isBoss), (x, y) => {
-    fx.burst(x, y, '#ff3df2', 10)
-    fx.kick(3)
-    fx.beep(520 + Math.random() * 300)
+  createBoard(generateLayout(createRng(runSeed + encounter), encounter + 1, ENCOUNTERS[encounter].isBoss), {
+    onBumperHit: (x, y) => {
+      fx.burst(x, y, '#ff3df2', 10)
+      fx.kick(3)
+      fx.beep(520 + Math.random() * 300)
+    },
+    onPegHit: (_x, _y, hitCount) => {
+      fx.beep(pegHitPitch(hitCount, PEG_PITCH_BASE_HZ, PEG_PITCH_MAX_STEPS), 0.05)
+    },
   })
 
 const initialGame = (): GameState => ({
@@ -134,11 +146,16 @@ const buyMetaUpgrade = (index: number): void => {
   fx.beep(660, 0.1)
 }
 
-const scoreBall = (ball: ResolvedBall): void => {
-  const encounter = ENCOUNTERS[game.encounter]
+const scoreFor = (ball: ResolvedBall): { value: number; points: number; damage: number } => {
   const value = board.slotValues[ball.slot]
   const points = slotPoints(value, ball.hits, game.stats)
-  const damage = encounter.isBoss ? Math.round(points * game.stats.bossDamage) : points
+  const damage = ENCOUNTERS[game.encounter].isBoss ? Math.round(points * game.stats.bossDamage) : points
+  return { value, points, damage }
+}
+
+const scoreBall = (ball: ResolvedBall): void => {
+  const encounter = ENCOUNTERS[game.encounter]
+  const { value, points, damage } = scoreFor(ball)
   game = {
     ...game,
     coins: game.coins + points,
@@ -270,16 +287,34 @@ canvas.addEventListener('mousemove', (event) => {
 canvas.addEventListener('click', handleClick)
 window.addEventListener('keydown', handleKey)
 
+const findKillShot = (): ResolvedBall | undefined => {
+  if (game.phase !== 'playing' || game.enemyHp <= 0) return undefined
+  return ballsNearFloor(board, SLOWMO_ZONE_Y).find((ball) => scoreFor(ball).damage >= game.enemyHp)
+}
+
+const ease = (from: number, to: number): number => from + (to - from) * SLOWMO_EASE
+
+let camera: Camera = { x: W / 2, y: H / 2, zoom: 1 }
+let timeScale = 1
+
+const updateSlowMo = (): void => {
+  const shot = findKillShot()
+  const target = shot ? { x: shot.x, y: shot.y, zoom: SLOWMO_ZOOM } : { ...camera, zoom: 1 }
+  camera = { x: ease(camera.x, target.x), y: ease(camera.y, target.y), zoom: ease(camera.zoom, target.zoom) }
+  timeScale = ease(timeScale, shot ? SLOWMO_TIME_SCALE : 1)
+}
+
 let last = performance.now()
 let accumulator = 0
 const frame = (now: number): void => {
-  accumulator += Math.min(now - last, 100)
+  updateSlowMo()
+  accumulator += Math.min(now - last, 100) * timeScale
   last = now
   while (accumulator >= STEP_MS) {
     tick()
     accumulator -= STEP_MS
   }
-  draw(ctx, game, board, fx, floaters, story)
+  draw(ctx, game, board, fx, floaters, story, camera)
   requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)

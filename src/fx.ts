@@ -7,6 +7,11 @@ export interface Particle {
   color: string
 }
 
+const SEMITONE = 2 ** (1 / 12)
+
+export const pegHitPitch = (hitCount: number, baseHz: number, maxSteps: number): number =>
+  baseHz * SEMITONE ** Math.min(Math.max(hitCount - 1, 0), maxSteps)
+
 export class Fx {
   particles: Particle[] = []
   shake = 0

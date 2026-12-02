@@ -1,5 +1,5 @@
 import type { Board } from './board'
-import { BALL_R, BUMPER_R, DROP_Y, FLOOR_Y, H, SLOT_COUNT, SLOT_W, STORY_H, TOTAL_H, W } from './config'
+import { BALL_R, BUMPER_R, DROP_Y, FLOOR_Y, H, PEG_GLOW_FRAMES, SLOT_COUNT, SLOT_W, STORY_H, TOTAL_H, W } from './config'
 import { BOSS_ENCOUNTER, ENCOUNTERS } from './encounters'
 import type { Fx } from './fx'
 import { META_UPGRADES, metaLevel } from './meta'
@@ -50,6 +50,30 @@ const drawCircle = (ctx: CanvasRenderingContext2D, x: number, y: number, r: numb
   ctx.arc(x, y, r, 0, Math.PI * 2)
   ctx.fill()
   ctx.restore()
+}
+
+const PEG_GHOST_ALPHA = 0.25
+const PEG_GLOW_GROWTH = 2
+const PEG_GLOW_BLUR = 18
+
+const drawPeg = (
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  glowFrames: number,
+  isGhost: boolean,
+): void => {
+  const glow = glowFrames / PEG_GLOW_FRAMES
+  ctx.globalAlpha = isGhost ? PEG_GHOST_ALPHA : 1
+  drawCircle(ctx, x, y, r + glow * PEG_GLOW_GROWTH, glow > 0 ? COLORS.text : COLORS.peg, 6 + glow * PEG_GLOW_BLUR)
+  ctx.globalAlpha = 1
+}
+
+export interface Camera {
+  x: number
+  y: number
+  zoom: number
 }
 
 const drawText = (
@@ -107,7 +131,7 @@ const drawBoard = (ctx: CanvasRenderingContext2D, board: Board): void => {
   ctx.fillStyle = COLORS.dim
   for (let i = 1; i < SLOT_COUNT; i++) ctx.fillRect(i * SLOT_W - 2, FLOOR_Y, 4, 70)
 
-  for (const p of board.layout.pegs) drawCircle(ctx, p.x, p.y, p.r, COLORS.peg, 6)
+  board.layout.pegs.forEach((p, i) => drawPeg(ctx, p.x, p.y, p.r, board.pegGlow.get(i) ?? 0, board.pegGhost.has(i)))
   for (const b of board.bumpers) {
     drawCircle(ctx, b.body.position.x, b.body.position.y, BUMPER_R, COLORS.bumper, 22)
     drawCircle(ctx, b.body.position.x, b.body.position.y, BUMPER_R * 0.45, '#ffd1fb')
@@ -220,6 +244,7 @@ export const draw = (
   fx: Fx,
   floaters: readonly FloatingText[],
   story: Story,
+  camera: Camera,
 ): void => {
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.fillStyle = COLORS.bg
@@ -235,6 +260,9 @@ export const draw = (
 
   ctx.save()
   ctx.translate((Math.random() - 0.5) * fx.shake, (Math.random() - 0.5) * fx.shake)
+  ctx.translate(camera.x, camera.y)
+  ctx.scale(camera.zoom, camera.zoom)
+  ctx.translate(-camera.x, -camera.y)
   drawBoard(ctx, board)
   drawAim(ctx, game)
   for (const p of fx.particles) {

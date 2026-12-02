@@ -5,20 +5,31 @@ import {
   BOSS_SWAY_SPEED,
   DROP_Y,
   FLOOR_Y,
+  GRAVITY_Y,
   H,
   MAX_BALL_FRAMES,
+  MAX_BALL_SPEED,
+  PEG_GLOW_FRAMES,
+  PHYSICS_SUBSTEPS,
   SLOT_COUNT,
   SLOT_W,
+  PEG_GHOST_FRAMES,
   STEP_MS,
+  STUCK_FRAMES,
   STUCK_NUDGE_FRAMES,
+  STUCK_SPEED,
   W,
 } from './config'
 import type { Layout } from './layout'
 import type { RunStats } from './types'
 
-const { Engine, Bodies, Body, Composite, Events } = Matter
+const { Engine, Bodies, Body, Composite, Events, Query } = Matter
 
 const BUMPER_PHASE_STEP = 1.7
+
+// @types/matter-js 0.19 omits the updateVelocity flag that matter-js 0.20 supports.
+const setAngle = Body.setAngle as (body: Matter.Body, angle: number, updateVelocity: boolean) => void
+const setPosition = Body.setPosition as (body: Matter.Body, position: Matter.Vector, updateVelocity: boolean) => void
 
 export interface SpinnerBody {
   body: Matter.Body
@@ -38,9 +49,20 @@ export interface Board {
   bumpers: BumperBody[]
   balls: Matter.Body[]
   hits: Map<number, number>
+  pegHits: Map<number, number>
+  pegBodies: Matter.Body[]
+  pegIndex: Map<number, number>
+  pegGlow: Map<number, number>
+  pegGhost: Map<number, number>
   age: Map<number, number>
+  slowFrames: Map<number, number>
   slotValues: number[]
   frame: number
+}
+
+export interface BoardEvents {
+  onBumperHit: (x: number, y: number) => void
+  onPegHit: (x: number, y: number, hitCount: number) => void
 }
 
 export interface ResolvedBall {
@@ -54,13 +76,15 @@ const staticOptions = { isStatic: true, friction: 0.01 }
 
 export const slotIndexAt = (x: number): number => Math.max(0, Math.min(SLOT_COUNT - 1, Math.floor(x / SLOT_W)))
 
-export const createBoard = (layout: Layout, onBumperHit: (x: number, y: number) => void): Board => {
-  const engine = Engine.create({ gravity: { x: 0, y: 1 } })
+export const createBoard = (layout: Layout, events: BoardEvents): Board => {
+  const engine = Engine.create({ gravity: { x: 0, y: GRAVITY_Y } })
   const statics: Matter.Body[] = []
-
-  for (const p of layout.pegs) {
-    statics.push(Bodies.circle(p.x, p.y, p.r, { ...staticOptions, restitution: 0.6, label: 'peg' }))
-  }
+  // matter-js uses the max restitution of a pair. Zero lets ball upgrades control peg bounce.
+  const pegBodies = layout.pegs.map((p) =>
+    Bodies.circle(p.x, p.y, p.r, { ...staticOptions, restitution: 0, label: 'peg' }),
+  )
+  const pegIndex = new Map(pegBodies.map((peg, i) => [peg.id, i]))
+  statics.push(...pegBodies)
   const bumpers = layout.bumpers.map((b, i) => ({
     body: Bodies.circle(b.x, b.y, b.r, { ...staticOptions, restitution: 1.4, label: 'bumper' }),
     baseX: b.x,
@@ -88,7 +112,13 @@ export const createBoard = (layout: Layout, onBumperHit: (x: number, y: number) 
     bumpers,
     balls: [],
     hits: new Map(),
+    pegHits: new Map(),
+    pegBodies,
+    pegIndex,
+    pegGlow: new Map(),
+    pegGhost: new Map(),
     age: new Map(),
+    slowFrames: new Map(),
     slotValues: [...layout.slotValues],
     frame: 0,
   }
@@ -97,13 +127,26 @@ export const createBoard = (layout: Layout, onBumperHit: (x: number, y: number) 
     for (const { bodyA, bodyB } of event.pairs) {
       const ball = bodyA.label === 'ball' ? bodyA : bodyB.label === 'ball' ? bodyB : null
       const other = ball === bodyA ? bodyB : bodyA
-      if (!ball || other.label !== 'bumper') continue
-      board.hits.set(ball.id, (board.hits.get(ball.id) ?? 0) + 1)
-      onBumperHit(ball.position.x, ball.position.y)
+      if (!ball || other.isSensor) continue
+      if (other.label === 'bumper') handleBumperHit(board, ball, events)
+      else if (other.label === 'peg') handlePegHit(board, ball, other, events)
     }
   })
 
   return board
+}
+
+const handleBumperHit = (board: Board, ball: Matter.Body, events: BoardEvents): void => {
+  board.hits.set(ball.id, (board.hits.get(ball.id) ?? 0) + 1)
+  events.onBumperHit(ball.position.x, ball.position.y)
+}
+
+const handlePegHit = (board: Board, ball: Matter.Body, peg: Matter.Body, events: BoardEvents): void => {
+  const count = (board.pegHits.get(ball.id) ?? 0) + 1
+  board.pegHits.set(ball.id, count)
+  const index = board.pegIndex.get(peg.id)
+  if (index !== undefined) board.pegGlow.set(index, PEG_GLOW_FRAMES)
+  events.onPegHit(peg.position.x, peg.position.y, count)
 }
 
 export const dropBall = (board: Board, x: number, stats: RunStats): void => {
@@ -120,28 +163,96 @@ export const dropBall = (board: Board, x: number, stats: RunStats): void => {
   board.balls = [...board.balls, ball]
 }
 
-const moveHazards = (board: Board): void => {
-  board.frame += 1
-  for (const s of board.spinners) Body.setAngle(s.body, s.body.angle + s.speed)
+const moveHazards = (board: Board, time: number): void => {
+  for (const s of board.spinners) setAngle(s.body, s.body.angle + s.speed / PHYSICS_SUBSTEPS, true)
   if (!board.layout.sway) return
   for (const b of board.bumpers) {
-    const x = b.baseX + Math.sin(board.frame * BOSS_SWAY_SPEED + b.phase) * BOSS_SWAY_AMPLITUDE
-    Body.setPosition(b.body, { x, y: b.body.position.y })
+    const x = b.baseX + Math.sin(time * BOSS_SWAY_SPEED + b.phase) * BOSS_SWAY_AMPLITUDE
+    setPosition(b.body, { x, y: b.body.position.y }, true)
   }
 }
 
+const capBallSpeeds = (balls: Matter.Body[]): void => {
+  for (const ball of balls) {
+    const speed = Body.getSpeed(ball)
+    if (speed > MAX_BALL_SPEED) Body.setSpeed(ball, MAX_BALL_SPEED)
+  }
+}
+
+const decayPegGlow = (board: Board): void => {
+  for (const [index, frames] of board.pegGlow) {
+    if (frames <= 1) board.pegGlow.delete(index)
+    else board.pegGlow.set(index, frames - 1)
+  }
+}
+
+const decayPegGhosts = (board: Board): void => {
+  for (const [index, frames] of board.pegGhost) {
+    if (frames > 1) {
+      board.pegGhost.set(index, frames - 1)
+      continue
+    }
+    board.pegGhost.delete(index)
+    board.pegBodies[index].isSensor = false
+  }
+}
+
+const ghostTouchingPegs = (board: Board, ball: Matter.Body): number => {
+  const touching = Query.collides(ball, board.pegBodies)
+    .map((c) => (c.bodyA === ball ? c.bodyB : c.bodyA))
+    .filter((peg) => !peg.isSensor)
+  for (const peg of touching) {
+    const index = board.pegIndex.get(peg.id)
+    if (index === undefined) continue
+    peg.isSensor = true
+    board.pegGhost.set(index, PEG_GHOST_FRAMES)
+  }
+  return touching.length
+}
+
+const unstickBall = (board: Board, ball: Matter.Body, age: number): void => {
+  const slow = Body.getSpeed(ball) < STUCK_SPEED ? (board.slowFrames.get(ball.id) ?? 0) + 1 : 0
+  board.slowFrames.set(ball.id, slow)
+  if (slow >= STUCK_FRAMES) {
+    board.slowFrames.set(ball.id, 0)
+    if (ghostTouchingPegs(board, ball) > 0) return
+  }
+  if (age % STUCK_NUDGE_FRAMES === 0) {
+    Body.setVelocity(ball, { x: (Math.random() - 0.5) * 6, y: -4 })
+  }
+}
+
+const stepPhysics = (board: Board): void => {
+  const subStepMs = STEP_MS / PHYSICS_SUBSTEPS
+  for (let i = 1; i <= PHYSICS_SUBSTEPS; i++) {
+    moveHazards(board, board.frame + i / PHYSICS_SUBSTEPS)
+    Engine.update(board.engine, subStepMs)
+    capBallSpeeds(board.balls)
+  }
+  board.frame += 1
+}
+
+export const ballsNearFloor = (board: Board, minY: number): ResolvedBall[] =>
+  board.balls
+    .filter((ball) => ball.position.y >= minY)
+    .map((ball) => ({
+      x: ball.position.x,
+      y: ball.position.y,
+      slot: slotIndexAt(ball.position.x),
+      hits: board.hits.get(ball.id) ?? 0,
+    }))
+
 export const stepBoard = (board: Board): ResolvedBall[] => {
-  Engine.update(board.engine, STEP_MS)
-  moveHazards(board)
+  stepPhysics(board)
+  decayPegGlow(board)
+  decayPegGhosts(board)
 
   const resolved: ResolvedBall[] = []
   const remaining: Matter.Body[] = []
   for (const ball of board.balls) {
     const age = (board.age.get(ball.id) ?? 0) + 1
     board.age.set(ball.id, age)
-    if (age % STUCK_NUDGE_FRAMES === 0) {
-      Body.setVelocity(ball, { x: (Math.random() - 0.5) * 6, y: -4 })
-    }
+    unstickBall(board, ball, age)
     const isOut = ball.position.y > FLOOR_Y + 30 || age > MAX_BALL_FRAMES
     if (!isOut) {
       remaining.push(ball)
@@ -155,7 +266,9 @@ export const stepBoard = (board: Board): ResolvedBall[] => {
     })
     Composite.remove(board.engine.world, ball)
     board.hits.delete(ball.id)
+    board.pegHits.delete(ball.id)
     board.age.delete(ball.id)
+    board.slowFrames.delete(ball.id)
   }
   board.balls = remaining
   return resolved
