@@ -101,7 +101,7 @@ export interface BoardEvents {
   onBumperHit: (x: number, y: number) => void
   onPegHit: (x: number, y: number, hitCount: number) => void
   onZoneEnter?: (zone: Zone, x: number, y: number) => void
-  onGateHit: (x: number, y: number, kind: GateKind) => void
+  onGateHit?: (x: number, y: number, kind: GateKind) => void
 }
 
 export interface ResolvedBall {
@@ -298,7 +298,7 @@ const handleGateHit = (board: Board, ball: Matter.Body, gate: Matter.Body, event
   if (kind === 'charge') board.charges.set(ball.id, (board.charges.get(ball.id) ?? 0) + 1)
   // Bodies are added after the engine update, not inside its collision event.
   else board.pendingSplits.push({ ball, gate: index })
-  events.onGateHit(ball.position.x, ball.position.y, kind)
+  events.onGateHit?.(ball.position.x, ball.position.y, kind)
 }
 
 const addBall = (
