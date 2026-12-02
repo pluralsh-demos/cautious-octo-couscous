@@ -11,8 +11,9 @@ export interface Particle {
 
 const SEMITONE = 2 ** (1 / 12)
 
-export const pegHitPitch = (hitCount: number, baseHz: number, maxSteps: number): number =>
-  baseHz * SEMITONE ** Math.min(Math.max(hitCount - 1, 0), maxSteps)
+// Climbs a semitone per hit. Pass direction -1 to fall instead (foe balls).
+export const pegHitPitch = (hitCount: number, baseHz: number, maxSteps: number, direction: 1 | -1 = 1): number =>
+  baseHz * SEMITONE ** (direction * Math.min(Math.max(hitCount - 1, 0), maxSteps))
 
 export class Fx {
   particles: Particle[] = []
@@ -50,6 +51,36 @@ export class Fx {
       osc.connect(gain).connect(audio.destination)
       osc.start()
       osc.stop(audio.currentTime + durationSec)
+    } catch {
+      // Audio is optional. Ignore blocked or missing AudioContext.
+    }
+  }
+
+  // Foe-ball bounce: two sawtooths a semitone apart, through a resonant low-pass,
+  // sliding down in pitch. Darker and more dissonant than the hero's beep.
+  growl(frequency: number, durationSec = 0.1): void {
+    const audio = getAudioContext()
+    if (!audio) return
+    try {
+      const now = audio.currentTime
+      const end = now + durationSec
+      const filter = audio.createBiquadFilter()
+      filter.type = 'lowpass'
+      filter.frequency.value = frequency * 4
+      filter.Q.value = 6
+      const gain = audio.createGain()
+      gain.gain.setValueAtTime(0.06, now)
+      gain.gain.exponentialRampToValueAtTime(0.0001, end)
+      filter.connect(gain).connect(audio.destination)
+      for (const ratio of [1, SEMITONE]) {
+        const osc = audio.createOscillator()
+        osc.type = 'sawtooth'
+        osc.frequency.setValueAtTime(frequency * ratio, now)
+        osc.frequency.exponentialRampToValueAtTime(frequency * ratio * 0.8, end)
+        osc.connect(filter)
+        osc.start(now)
+        osc.stop(end)
+      }
     } catch {
       // Audio is optional. Ignore blocked or missing AudioContext.
     }

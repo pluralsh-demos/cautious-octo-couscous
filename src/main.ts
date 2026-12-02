@@ -4,6 +4,8 @@ import {
   BALL_R,
   CLEAR_HEAL,
   ENEMY_ATTACK_DELAY_FRAMES,
+  FOE_PEG_PITCH_BASE_HZ,
+  FOE_PEG_PITCH_MAX_STEPS,
   PEG_PITCH_BASE_HZ,
   PEG_PITCH_MAX_STEPS,
   SLOT_W,
@@ -41,13 +43,15 @@ let floaters: FloatingText[] = []
 let pendingDrops: number[] = []
 
 const boardEvents: BoardEvents = {
-  onBumperHit: (x, y) => {
+  onBumperHit: (x, y, owner) => {
     fx.burst(x, y, '#ff3df2', 10)
     fx.kick(3)
-    fx.beep(520 + Math.random() * 300)
+    if (owner === 'enemy') fx.growl(110 + Math.random() * 40, 0.16)
+    else fx.beep(520 + Math.random() * 300)
   },
-  onPegHit: (_x, _y, hitCount) => {
-    fx.beep(pegHitPitch(hitCount, PEG_PITCH_BASE_HZ, PEG_PITCH_MAX_STEPS), 0.05)
+  onPegHit: (_x, _y, hitCount, owner) => {
+    if (owner === 'enemy') fx.growl(pegHitPitch(hitCount, FOE_PEG_PITCH_BASE_HZ, FOE_PEG_PITCH_MAX_STEPS, -1), 0.09)
+    else fx.beep(pegHitPitch(hitCount, PEG_PITCH_BASE_HZ, PEG_PITCH_MAX_STEPS), 0.05)
   },
   onZoneEnter: (zone, x, y) => {
     fx.burst(x, y, ZONE_STYLES[zone.kind].color, zone.kind === 'power' ? 12 : 6)

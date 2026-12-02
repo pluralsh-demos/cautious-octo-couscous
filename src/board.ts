@@ -98,8 +98,8 @@ export interface Board {
 }
 
 export interface BoardEvents {
-  onBumperHit: (x: number, y: number) => void
-  onPegHit: (x: number, y: number, hitCount: number) => void
+  onBumperHit: (x: number, y: number, owner: Side) => void
+  onPegHit: (x: number, y: number, hitCount: number, owner: Side) => void
   onZoneEnter?: (zone: Zone, x: number, y: number) => void
   onGateHit?: (x: number, y: number, kind: GateKind) => void
 }
@@ -255,7 +255,7 @@ const pullTowardWells = (board: Board): void => {
 
 const handleBumperHit = (board: Board, ball: Matter.Body, events: BoardEvents): void => {
   board.hits.set(ball.id, (board.hits.get(ball.id) ?? 0) + 1)
-  events.onBumperHit(ball.position.x, ball.position.y)
+  events.onBumperHit(ball.position.x, ball.position.y, ballOwner(board, ball))
 }
 
 const handlePegHit = (board: Board, ball: Matter.Body, peg: Matter.Body, events: BoardEvents): void => {
@@ -266,7 +266,7 @@ const handlePegHit = (board: Board, ball: Matter.Body, peg: Matter.Body, events:
   if (index !== undefined && pegKind(board.layout.pegs[index]) === 'sticky') {
     Body.setVelocity(ball, { x: ball.velocity.x * STICKY_DAMPING, y: ball.velocity.y * STICKY_DAMPING })
   }
-  events.onPegHit(peg.position.x, peg.position.y, count)
+  events.onPegHit(peg.position.x, peg.position.y, count, ballOwner(board, ball))
 }
 
 /**
