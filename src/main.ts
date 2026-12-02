@@ -16,7 +16,7 @@ import {
   W,
 } from './config'
 import { ENCOUNTERS } from './encounters'
-import { DropOutcome, earnsFoeDrop, pickEnemyDropX, previewDrop, resolveDrop, tickQueue } from './duel'
+import { DropOutcome, pickEnemyDropX, previewDrop, resolveDrop, tickQueue } from './duel'
 import { Fx, pegHitPitch } from './fx'
 import { Layout, generateLayout } from './layout'
 import { applyMeta, buyMeta, META_UPGRADES, settleRun, startingRelics } from './meta'
@@ -199,8 +199,6 @@ const scoreBall = (ball: ResolvedBall): void => {
   if (ball.owner === 'player') playHeroHit(ball, resolved.outcome)
   else playFoeHit(ball, resolved.outcome)
   if (encounter.isBoss) board.slotValues = shuffle(Math.random, board.slotValues)
-  // Each dropped hero ball (not split copies) earns the foe one drop of its own, a short beat later.
-  if (earnsFoeDrop(game, ball)) pendingDrops = [...pendingDrops, ENEMY_ATTACK_DELAY_FRAMES]
 }
 
 const enemyDrop = (): void => {
@@ -318,6 +316,9 @@ const handleClick = (event: MouseEvent): void => {
       if (game.ballsLeft <= 0) return
       dropBall(board, x, game.stats)
       game = { ...game, ballsLeft: game.ballsLeft - 1 }
+      // The foe answers each click with a drop of its own a short beat later, without waiting for the hero ball to land.
+      // Split copies come from gates, not clicks, so they never earn the foe a drop.
+      pendingDrops = [...pendingDrops, ENEMY_ATTACK_DELAY_FRAMES]
       fx.beep(330, 0.05)
     }
   }

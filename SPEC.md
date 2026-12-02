@@ -48,7 +48,7 @@ The plinko result drives the story. A ball that lands in a slot deals damage to 
 - `zoneMultiplier` is the product of the power zones a hero ball entered, capped at ×2 (1 if none). See 4.4.
 - On the boss, damage is also multiplied by `bossDamage`.
 - Each resolved ball also adds its **points** to coins (`coins` and `totalEarned`).
-- After each hero ball the player dropped (not split copies), if the foe is alive, the foe drops its own (red) ball 28 frames later. Rules live in `src/duel.ts`.
+- Each time the player drops a hero ball (not split copies), the foe drops its own (red) ball 28 frames later. It does not wait for the hero ball to land. The foe skips the drop if either side is dead by then. Rules live in `src/duel.ts`.
 - **Foe aim.** The foe aims above the bin it values most. Drop error = `(1 − aim) × ENEMY_AIM_SPREAD` slot widths.
 - **Foe bin value** mirrors the hero's on the slot ladder `0, 1, 2, 3, 5, 10`: `0→10, 1→5, 2→3, 3→2, 5→1, 10→0`. Each slot shows both values.
 - **Foe damage** = `0` for a foe bin value of 0 (miss), else `max(1, round(foe.damage × foeBinValue × ENEMY_DROP_SCALE × (1 + 0.5 × enrage)) − armor)`. `ENEMY_DROP_SCALE` = 0.25, so a random bin averages about `foe.damage`.
@@ -259,7 +259,7 @@ Key points:
 | `INITIAL_STATS` | `upgrades.ts` | Starting HP (40), balls (5), bounce |
 | `ENRAGE_STEP` | `config.ts` | Damage growth per volley |
 | `CLEAR_HEAL` | `config.ts` | Heal after each foe |
-| `ENEMY_ATTACK_DELAY_FRAMES` | `config.ts` | Time between hero ball and foe drop |
+| `ENEMY_ATTACK_DELAY_FRAMES` | `config.ts` | Time between a player drop and the foe's answering drop |
 | `ENEMY_DROP_SCALE`, `ENEMY_AIM_SPREAD`, foe `aim` | `config.ts`, `encounters.ts` | Foe drop damage and accuracy |
 | `SHOP_PRICE_GROWTH`, item `price` | `config.ts`, `upgrades.ts` | Shop economy |
 | `SLOT_VALUE_POOL` | `layout.ts` | Slot damage spread |

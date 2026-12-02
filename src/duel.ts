@@ -99,13 +99,6 @@ export const resolveDrop = (
   }
 }
 
-/**
- * The one rule for foe answers: only a hero ball the player actually dropped earns the foe a drop.
- * Foe balls and split copies (bonus balls) never do, and neither does anything once the foe is dead.
- */
-export const earnsFoeDrop = (game: GameState, drop: Drop): boolean =>
-  drop.owner === 'player' && !drop.bonus && game.enemyHp > 0
-
 /** Foe AI: aim above its best bin, with error that shrinks as `aim` grows. */
 export const pickEnemyDropX = (rng: Rng, slotValues: readonly number[], aim: number): number => {
   const values = slotValues.map(enemySlotValue)
