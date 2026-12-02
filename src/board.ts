@@ -22,6 +22,7 @@ import {
 } from './config'
 import type { Layout } from './layout'
 import type { RunStats, Side } from './types'
+import { BallZoneState, Zone, initialBallZoneState, sanitizeZones, stepBallZones } from './zones'
 
 const { Engine, Bodies, Body, Composite, Events, Query } = Matter
 
@@ -69,6 +70,9 @@ export interface Board {
   pegGhost: Map<number, number>
   age: Map<number, number>
   slowFrames: Map<number, number>
+  zoneState: Map<number, BallZoneState>
+  zoneGlow: Map<number, number>
+  events: BoardEvents
   slotValues: number[]
   frame: number
 }
@@ -76,6 +80,7 @@ export interface Board {
 export interface BoardEvents {
   onBumperHit: (x: number, y: number) => void
   onPegHit: (x: number, y: number, hitCount: number) => void
+  onZoneEnter?: (zone: Zone, x: number, y: number) => void
 }
 
 export interface ResolvedBall {
@@ -84,13 +89,16 @@ export interface ResolvedBall {
   slot: number
   hits: number
   owner: Side
+  damageMultiplier: number
 }
 
 const staticOptions = { isStatic: true, friction: 0.01 }
 
 export const slotIndexAt = (x: number): number => Math.max(0, Math.min(SLOT_COUNT - 1, Math.floor(x / SLOT_W)))
 
-export const createBoard = (layout: Layout, events: BoardEvents): Board => {
+export const createBoard = (rawLayout: Layout, events: BoardEvents): Board => {
+  // Bad zone data is skipped, never thrown.
+  const layout: Layout = { ...rawLayout, zones: sanitizeZones(rawLayout.zones ?? []) }
   const engine = Engine.create({ gravity: { x: 0, y: GRAVITY_Y } })
   const statics: Matter.Body[] = []
   // matter-js uses the max restitution of a pair. Zero lets ball upgrades control peg bounce.
@@ -134,6 +142,9 @@ export const createBoard = (layout: Layout, events: BoardEvents): Board => {
     pegGhost: new Map(),
     age: new Map(),
     slowFrames: new Map(),
+    zoneState: new Map(),
+    zoneGlow: new Map(),
+    events,
     slotValues: [...layout.slotValues],
     frame: 0,
   }
@@ -251,6 +262,36 @@ const stepPhysics = (board: Board): void => {
 
 export const ballOwner = (board: Board, ball: Matter.Body): Side => board.owners.get(ball.id) ?? 'player'
 
+export const ZONE_GLOW_FRAMES = 20
+
+const decayZoneGlow = (board: Board): void => {
+  for (const [index, frames] of board.zoneGlow) {
+    if (frames <= 1) board.zoneGlow.delete(index)
+    else board.zoneGlow.set(index, frames - 1)
+  }
+}
+
+const applyZones = (board: Board, ball: Matter.Body): void => {
+  const zones = board.layout.zones
+  if (zones.length === 0) return
+  const before = board.zoneState.get(ball.id) ?? initialBallZoneState()
+  // Foe balls feel slow, boost and wind (shared terrain) but power zones only empower hero balls.
+  const isHero = ballOwner(board, ball) === 'player'
+  const result = stepBallZones(zones, before, ball.position, ball.velocity, MAX_BALL_SPEED, isHero)
+  board.zoneState.set(ball.id, result.state)
+  if (result.velocity.x !== ball.velocity.x || result.velocity.y !== ball.velocity.y) {
+    Body.setVelocity(ball, result.velocity)
+  }
+  for (const index of result.entered) {
+    if (!isHero && zones[index].kind === 'power') continue
+    board.zoneGlow.set(index, ZONE_GLOW_FRAMES)
+    board.events.onZoneEnter?.(zones[index], ball.position.x, ball.position.y)
+  }
+}
+
+const damageMultiplierOf = (board: Board, ball: Matter.Body): number =>
+  board.zoneState.get(ball.id)?.damageMultiplier ?? 1
+
 export const ballsNearFloor = (board: Board, minY: number): ResolvedBall[] =>
   board.balls
     .filter((ball) => ball.position.y >= minY)
@@ -260,18 +301,21 @@ export const ballsNearFloor = (board: Board, minY: number): ResolvedBall[] =>
       slot: slotIndexAt(ball.position.x),
       hits: board.hits.get(ball.id) ?? 0,
       owner: ballOwner(board, ball),
+      damageMultiplier: damageMultiplierOf(board, ball),
     }))
 
 export const stepBoard = (board: Board): ResolvedBall[] => {
   stepPhysics(board)
   decayPegGlow(board)
   decayPegGhosts(board)
+  decayZoneGlow(board)
 
   const resolved: ResolvedBall[] = []
   const remaining: Matter.Body[] = []
   for (const ball of board.balls) {
     const age = (board.age.get(ball.id) ?? 0) + 1
     board.age.set(ball.id, age)
+    applyZones(board, ball)
     unstickBall(board, ball, age)
     const isOut = ball.position.y > FLOOR_Y + 30 || age > MAX_BALL_FRAMES
     if (!isOut) {
@@ -284,6 +328,7 @@ export const stepBoard = (board: Board): ResolvedBall[] => {
       slot: slotIndexAt(ball.position.x),
       hits: board.hits.get(ball.id) ?? 0,
       owner: ballOwner(board, ball),
+      damageMultiplier: damageMultiplierOf(board, ball),
     })
     Composite.remove(board.engine.world, ball)
     board.hits.delete(ball.id)
@@ -291,6 +336,7 @@ export const stepBoard = (board: Board): ResolvedBall[] => {
     board.pegHits.delete(ball.id)
     board.age.delete(ball.id)
     board.slowFrames.delete(ball.id)
+    board.zoneState.delete(ball.id)
   }
   board.balls = remaining
   return resolved

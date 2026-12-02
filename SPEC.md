@@ -43,7 +43,8 @@ The plinko result drives the story. A ball that lands in a slot deals damage to 
 
 - The player clicks to drop a ball. Mouse X sets the drop point.
 - A ball resolves when it reaches the slots (or after 25 seconds).
-- **Damage** = `round(slotValue × (1 + bumperHits × bumperBonus) × (1 + slotBonus))`.
+- **Damage** = `round(slotValue × (1 + bumperHits × bumperBonus) × (1 + slotBonus) × zoneMultiplier)`.
+- `zoneMultiplier` is the product of the power zones a hero ball entered, capped at ×2 (1 if none). See 4.4.
 - On the boss, damage is also multiplied by `bossDamage`.
 - Each resolved ball also adds its **points** to coins (`coins` and `totalEarned`).
 - After each hero ball, if the foe is alive, the foe drops its own (red) ball 28 frames later. Rules live in `src/duel.ts`.
@@ -75,6 +76,18 @@ The plinko result drives the story. A ball that lands in a slot deals damage to 
   - 5 bumpers that sway side to side.
   - 2 spinners.
   - The slot values reshuffle after every ball.
+- **Zones (`src/zones.ts`):** seeded rectangles in the peg field (y 190–520). They never overlap.
+  - Count: 1 at foe 1–2, 2 at foe 3. The boss gets 3.
+  - Zones use the layout RNG last, so pegs, bumpers, spinners and slots match the same seed without zones.
+  - Bad zone data never crashes the game: a malformed zone (or a bad zone count) is skipped with a console warning.
+  - **Foe balls:** slow, boost and wind move foe balls too (zones are terrain). Power zones never raise foe damage and show no entry effect for foe balls.
+
+  | Zone | Effect |
+  |------|--------|
+  | Slow | Velocity × 0.9 each frame inside. |
+  | Boost | On entry, speed × 1.6 (capped at the max ball speed). |
+  | Power | On first entry per hero ball, damage × 1.5. Different power zones stack, capped at ×2 per ball. |
+  | Wind | ±0.35 horizontal velocity each frame inside. Arrow shows direction. |
 - A stuck ball gets a random kick every 5 seconds. It resolves by force after 25 seconds.
 
 ### 4.5 Shop upgrades (per run, `src/upgrades.ts`)
@@ -134,6 +147,7 @@ src/
   fx.ts          Particles, screen shake, WebAudio beeps
   duel.ts        Pure two-sided combat: bin mirror, drop reducer, foe aim
   rng.ts         Seeded RNG (mulberry32), range, shuffle
+  zones.ts       Board zones: types, validation, placement, per-ball effects (pure)
   config.ts      All constants
   types.ts       Shared types
 ```
@@ -143,7 +157,7 @@ Key points:
 - **Fixed timestep.** The loop runs `tick()` at 60 Hz from an accumulator. Rendering runs once per frame.
 - **State.** `GameState` is read-only data. Transitions replace it with a spread copy. The matter-js board, `Fx`, `Story`, and the floater lists are mutable.
 - **Coordinates.** All board code uses board space (0–720). The story panel is 200px above it. Render uses `ctx.translate(0, STORY_H)`. Mouse Y is shifted by `STORY_H` for hit tests.
-- **Pure modules.** `rng`, `layout`, `upgrades`, `meta`, and `storage` parsing have no DOM or physics dependency (except `storage` using `localStorage`).
+- **Pure modules.** `rng`, `layout`, `zones`, `upgrades`, `meta`, and `storage` parsing have no DOM or physics dependency (except `storage` using `localStorage`).
 
 ## 6. Decisions and reasons
 
@@ -169,6 +183,8 @@ Key points:
 | 18 | No test framework yet | The build environment could not run `npm`. |
 | 19 | Foes drop balls instead of a fixed counterattack | Idea from `ideas-and-experiments.md`. Combat rules moved to pure `duel.ts`; balls carry an owner. |
 | 20 | Hero and foe balls pass through each other | A foe ball should not be able to knock the hero's ball out of a good bin. |
+| 21 | Zones move foe balls, but power zones only empower hero balls | Zones read as board terrain, so both sides feel the same physics. Foe hits already scale to ×10 on the mirrored ladder; a power bonus on top would spike damage. |
+| 22 | Stacked power zones cap at ×2 per ball; bad zones are skipped, not thrown | Keeps boss layouts (3 zones) from producing runaway hits. A layout bug must not crash a run. |
 
 ## 7. Known risks and open items
 
@@ -195,6 +211,7 @@ Key points:
 | `ENEMY_DROP_SCALE`, `ENEMY_AIM_SPREAD`, foe `aim` | `config.ts`, `encounters.ts` | Foe drop damage and accuracy |
 | `SHOP_PRICE_GROWTH`, item `price` | `config.ts`, `upgrades.ts` | Shop economy |
 | `SLOT_VALUE_POOL` | `layout.ts` | Slot damage spread |
+| `ZONE_*`, `BOSS_ZONE_COUNT` | `zones.ts` | Zone strength and count |
 | `BOSS_SWAY_AMPLITUDE`, `BOSS_SWAY_SPEED` | `config.ts` | Boss hazard strength |
 | `WIN_BANK_MULTIPLIER` | `config.ts` | Win bonus |
 | Meta `cost` functions | `meta.ts` | Unlock pace |

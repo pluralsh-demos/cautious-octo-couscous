@@ -30,6 +30,8 @@ export interface Drop {
   readonly owner: Side
   readonly slot: number
   readonly hits: number
+  /** Power-zone damage multiplier the ball picked up (hero balls only). Defaults to 1. */
+  readonly damageMultiplier?: number
 }
 
 export interface DropOutcome {
@@ -48,8 +50,9 @@ export const playerHit = (
   bumperHits: number,
   stats: RunStats,
   isBoss: boolean,
+  damageMultiplier = 1,
 ): { points: number; damage: number } => {
-  const points = slotPoints(playerValue, bumperHits, stats)
+  const points = slotPoints(playerValue, bumperHits, stats, damageMultiplier)
   return { points, damage: isBoss ? Math.round(points * stats.bossDamage) : points }
 }
 
@@ -63,7 +66,7 @@ export const enemyHit = (foe: Encounter, enemyValue: number, enrage: number, arm
 export const previewDrop = (game: GameState, foe: Encounter, drop: Drop, slotValues: readonly number[]): DropOutcome => {
   const playerValue = slotValues[drop.slot]
   if (drop.owner === 'player') {
-    const { points, damage } = playerHit(playerValue, drop.hits, game.stats, foe.isBoss)
+    const { points, damage } = playerHit(playerValue, drop.hits, game.stats, foe.isBoss, drop.damageMultiplier ?? 1)
     return { owner: 'player', slot: drop.slot, value: playerValue, points, damage }
   }
   const value = enemySlotValue(playerValue)

@@ -86,5 +86,6 @@ export const pickShopOffers = (
       sold: false,
     }))
 
-export const slotPoints = (slotValue: number, bumperHits: number, stats: RunStats): number =>
-  Math.round(slotValue * (1 + bumperHits * stats.bumperBonus) * (1 + stats.slotBonus))
+/** `zoneMultiplier` is the product of the power zones the ball passed through (1 if none). */
+export const slotPoints = (slotValue: number, bumperHits: number, stats: RunStats, zoneMultiplier = 1): number =>
+  Math.round(slotValue * (1 + bumperHits * stats.bumperBonus) * (1 + stats.slotBonus) * zoneMultiplier)

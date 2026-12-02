@@ -20,7 +20,7 @@ import { DropOutcome, pickEnemyDropX, previewDrop, resolveDrop, tickQueue } from
 import { Fx, pegHitPitch } from './fx'
 import { generateLayout } from './layout'
 import { applyMeta, buyMeta, META_UPGRADES, settleRun, startingRelics } from './meta'
-import { Camera, buttonRect, draw, hitRect, listCardRect } from './render'
+import { Camera, ZONE_STYLES, buttonRect, draw, hitRect, listCardRect } from './render'
 import { createRng, shuffle } from './rng'
 import { loadMeta, saveMeta } from './storage'
 import { Story } from './story'
@@ -45,6 +45,10 @@ const newBoard = (encounter: number, runSeed: number): Board =>
     },
     onPegHit: (_x, _y, hitCount) => {
       fx.beep(pegHitPitch(hitCount, PEG_PITCH_BASE_HZ, PEG_PITCH_MAX_STEPS), 0.05)
+    },
+    onZoneEnter: (zone, x, y) => {
+      fx.burst(x, y, ZONE_STYLES[zone.kind].color, zone.kind === 'power' ? 12 : 6)
+      fx.beep(ZONE_STYLES[zone.kind].pitch, 0.06)
     },
   })
 

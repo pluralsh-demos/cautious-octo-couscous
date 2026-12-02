@@ -6,6 +6,7 @@ have powerups ups or relics that let you edit the pegs before droping your balls
 - transform a peg into a windmill or  sticky or gravity well or super bounce
 
 Add special zones to the board 
+- Round 1 winner: `feat/board-zones-r1-v2`. Why: pure, seed-stable `src/zones.ts` (zones draw from the RNG last) with four readable kinds and enter feedback. Integration skips bad zones instead of throwing and caps stacked power at x2.
 
 Add gates between pegs that do something unique to the ball
 

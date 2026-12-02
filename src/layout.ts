@@ -1,5 +1,6 @@
 import { BOSS_SWAY_AMPLITUDE, BUMPER_R, FLOOR_Y, PEG_R, SLOT_COUNT, W } from './config'
 import { Rng, range, shuffle } from './rng'
+import { Zone, placeZones, zoneCountFor } from './zones'
 
 export interface Circle {
   x: number
@@ -20,6 +21,7 @@ export interface Layout {
   bumpers: Circle[]
   spinners: SpinnerSpec[]
   slotValues: number[]
+  zones: Zone[]
   sway: boolean
 }
 
@@ -103,11 +105,9 @@ export const generateLayout = (rng: Rng, stage: number, isBoss: boolean): Layout
   const spinnerCount = isBoss || stage >= 3 ? 2 : 1
   const bumpers = placeBumpers(rng, bumperCount, isBoss ? 100 : 60)
   const spinners = placeSpinners(rng, spinnerCount)
-  return {
-    bumpers,
-    spinners,
-    pegs: placePegs(rng, bumpers, spinners, isBoss ? BOSS_SWAY_AMPLITUDE : 0),
-    slotValues: rollSlotValues(rng),
-    sway: isBoss,
-  }
+  const pegs = placePegs(rng, bumpers, spinners, isBoss ? BOSS_SWAY_AMPLITUDE : 0)
+  const slotValues = rollSlotValues(rng)
+  // Zones draw from the RNG last, so pegs, bumpers, spinners and slots match older seeds.
+  const zones = placeZones(rng, zoneCountFor(stage, isBoss))
+  return { bumpers, spinners, pegs, slotValues, zones, sway: isBoss }
 }

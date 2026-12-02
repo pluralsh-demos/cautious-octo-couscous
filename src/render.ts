@@ -1,4 +1,4 @@
-import { ballOwner, type Board } from './board'
+import { ballOwner, type Board, ZONE_GLOW_FRAMES } from './board'
 import { BALL_R, BUMPER_R, DROP_Y, FLOOR_Y, H, PEG_GLOW_FRAMES, SLOT_COUNT, SLOT_W, STORY_H, TOTAL_H, W } from './config'
 import { enemySlotValue } from './duel'
 import { BOSS_ENCOUNTER, ENCOUNTERS } from './encounters'
@@ -6,6 +6,7 @@ import type { Fx } from './fx'
 import { META_UPGRADES, metaLevel } from './meta'
 import { Story, drawStory } from './story'
 import type { FloatingText, GameState } from './types'
+import type { Zone, ZoneKind } from './zones'
 
 const FONT = 'ui-monospace, Menlo, Consolas, monospace'
 const COLORS = {
@@ -20,6 +21,53 @@ const COLORS = {
   good: '#7CFC00',
   bad: '#ff5d5d',
   card: '#17143a',
+}
+
+export interface ZoneStyle {
+  readonly color: string
+  readonly pitch: number
+}
+
+export const ZONE_STYLES: Readonly<Record<ZoneKind, ZoneStyle>> = {
+  slow: { color: '#5b8cff', pitch: 180 },
+  boost: { color: '#7CFC00', pitch: 700 },
+  power: { color: '#ff3d6e', pitch: 960 },
+  wind: { color: '#c9f2ff', pitch: 440 },
+}
+
+const ZONE_FILL_ALPHA = 0.13
+const ZONE_GLOW_ALPHA = 0.22
+
+const zoneLabel = (zone: Zone): string => {
+  switch (zone.kind) {
+    case 'slow':
+      return 'SLOW'
+    case 'boost':
+      return 'BOOST'
+    case 'power':
+      return `DMG x${zone.multiplier}`
+    case 'wind':
+      return zone.push < 0 ? '<< WIND' : 'WIND >>'
+  }
+}
+
+const drawZone = (ctx: CanvasRenderingContext2D, zone: Zone, glowFrames: number): void => {
+  const { color } = ZONE_STYLES[zone.kind]
+  const glow = glowFrames / ZONE_GLOW_FRAMES
+  ctx.save()
+  ctx.fillStyle = color
+  ctx.globalAlpha = ZONE_FILL_ALPHA + glow * ZONE_GLOW_ALPHA
+  ctx.fillRect(zone.x, zone.y, zone.w, zone.h)
+  ctx.globalAlpha = 0.7
+  ctx.strokeStyle = color
+  ctx.lineWidth = 1.5
+  ctx.setLineDash([6, 4])
+  ctx.strokeRect(zone.x + 0.75, zone.y + 0.75, zone.w - 1.5, zone.h - 1.5)
+  ctx.globalAlpha = 0.85
+  ctx.font = `bold 10px ${FONT}`
+  ctx.textAlign = 'center'
+  ctx.fillText(zoneLabel(zone), zone.x + zone.w / 2, zone.y + 12)
+  ctx.restore()
 }
 
 export interface Rect {
@@ -135,6 +183,7 @@ const drawBoard = (ctx: CanvasRenderingContext2D, board: Board): void => {
   ctx.fillStyle = COLORS.dim
   for (let i = 1; i < SLOT_COUNT; i++) ctx.fillRect(i * SLOT_W - 2, FLOOR_Y, 4, 70)
 
+  board.layout.zones.forEach((zone, i) => drawZone(ctx, zone, board.zoneGlow.get(i) ?? 0))
   board.layout.pegs.forEach((p, i) => drawPeg(ctx, p.x, p.y, p.r, board.pegGlow.get(i) ?? 0, board.pegGhost.has(i)))
   for (const b of board.bumpers) {
     drawCircle(ctx, b.body.position.x, b.body.position.y, BUMPER_R, COLORS.bumper, 22)
