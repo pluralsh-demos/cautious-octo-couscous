@@ -93,7 +93,7 @@ Price = `base × (1 + 0.25 × encounterIndex)`. Each shop shows 4 random items. 
 | Item | Max level | Cost for next level | Effect per level |
 |------|-----------|---------------------|------------------|
 | Starting Ball | 3 | 50 × 2^level | +1 ball |
-| Starting Coins | 5 | 30 + 20 × level | +15 coins at run start |
+| Starting Relic | 3 | 50 + 50 × level | +1 free random shop upgrade at run start (no potions) |
 | Springy Start | 3 | 40 + 30 × level | +0.05 restitution |
 | Tough Hero | 4 | 40 + 25 × level | +5 max HP |
 | Lucky Slots | 3 | 60 + 40 × level | +10% slot bonus |

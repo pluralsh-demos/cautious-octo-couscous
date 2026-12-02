@@ -19,7 +19,7 @@ import {
 import { ENCOUNTERS } from './encounters'
 import { Fx, pegHitPitch } from './fx'
 import { generateLayout } from './layout'
-import { applyMeta, buyMeta, META_UPGRADES, settleRun, startingCoins } from './meta'
+import { applyMeta, buyMeta, META_UPGRADES, settleRun, startingRelics } from './meta'
 import { Camera, buttonRect, draw, hitRect, listCardRect } from './render'
 import { createRng, shuffle } from './rng'
 import { loadMeta, saveMeta } from './storage'
@@ -85,15 +85,17 @@ const startEncounter = (encounter: number): void => {
 }
 
 const startRun = (): void => {
-  const stats = applyMeta(game.meta)
+  const runSeed = Date.now() >>> 0
+  const relics = startingRelics(game.meta, createRng(runSeed))
+  const stats = relics.reduce((acc, relic) => relic.apply(acc), applyMeta(game.meta))
   game = {
     ...game,
     stats,
     playerHp: stats.maxHp,
-    coins: startingCoins(game.meta),
+    coins: 0,
     totalEarned: 0,
     bankGain: 0,
-    runSeed: Date.now() >>> 0,
+    runSeed,
   }
   story.reset()
   startEncounter(0)

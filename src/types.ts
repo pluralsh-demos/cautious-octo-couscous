@@ -31,7 +31,7 @@ export interface MetaUpgrade {
   readonly maxLevel: number
   readonly cost: (currentLevel: number) => number
   readonly apply: (stats: RunStats, level: number) => RunStats
-  readonly startCoins?: (level: number) => number
+  readonly startRelics?: (level: number) => number
 }
 
 export interface MetaState {

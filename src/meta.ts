@@ -1,6 +1,7 @@
 import { WIN_BANK_MULTIPLIER } from './config'
-import type { MetaState, MetaUpgrade, RunStats } from './types'
-import { INITIAL_STATS } from './upgrades'
+import type { MetaState, MetaUpgrade, RunStats, Upgrade } from './types'
+import { Rng, shuffle } from './rng'
+import { INITIAL_STATS, UPGRADES } from './upgrades'
 
 export const META_UPGRADES: readonly MetaUpgrade[] = [
   {
@@ -12,13 +13,13 @@ export const META_UPGRADES: readonly MetaUpgrade[] = [
     apply: (s, level) => ({ ...s, ballsPerRound: s.ballsPerRound + level }),
   },
   {
-    id: 'coins',
-    name: 'Starting Coins',
-    description: '+15 coins when a run starts.',
-    maxLevel: 5,
-    cost: (level) => 30 + 20 * level,
+    id: 'relic',
+    name: 'Starting Relic',
+    description: 'Start each run with a free random upgrade.',
+    maxLevel: 3,
+    cost: (level) => 50 + 50 * level,
     apply: (s) => s,
-    startCoins: (level) => 15 * level,
+    startRelics: (level) => level,
   },
   {
     id: 'bounce',
@@ -54,8 +55,13 @@ const clampedLevel = (meta: MetaState, upgrade: MetaUpgrade): number =>
 export const applyMeta = (meta: MetaState, base: RunStats = INITIAL_STATS): RunStats =>
   META_UPGRADES.reduce((stats, upgrade) => upgrade.apply(stats, clampedLevel(meta, upgrade)), base)
 
-export const startingCoins = (meta: MetaState): number =>
-  META_UPGRADES.reduce((sum, upgrade) => sum + (upgrade.startCoins?.(clampedLevel(meta, upgrade)) ?? 0), 0)
+export const startingRelics = (meta: MetaState, rng: Rng): Upgrade[] => {
+  const count = META_UPGRADES.reduce(
+    (sum, upgrade) => sum + (upgrade.startRelics?.(clampedLevel(meta, upgrade)) ?? 0),
+    0,
+  )
+  return shuffle(rng, UPGRADES.filter((u) => u.heal === undefined)).slice(0, count)
+}
 
 export const buyMeta = (meta: MetaState, id: string): MetaState | null => {
   const upgrade = META_UPGRADES.find((u) => u.id === id)
