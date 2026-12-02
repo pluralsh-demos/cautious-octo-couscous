@@ -17,7 +17,7 @@ Update the "Status" section and add a line to the "Log" section after each step.
 - Game was never played by a human. No automated tests.
 - AI playtester added in `sim/` (branch `feat/ai-playtester`, uncommitted). `npm run sim -- help`. See `sim/README.md`.
 - First sim findings (default balance): fresh-save win rate is 1-10% for all bots. The boss clears 0-22%. With meta upgrades, the median first win is run 5.
-- Deploy target is not chosen.
+- Deploy target: https://plinko-wars.lab.pocs.plural.sh on the ekslab `mgmt` cluster, through Plural CD from `pluralsh-demos/plrl-eksdemo-mgmt` (`bootstrap/apps/plinko-wars.yaml`). Not live until that repo's PR merges.
 
 ## Environment
 
@@ -45,20 +45,28 @@ Update the "Status" section and add a line to the "Log" section after each step.
 
 ## How to deploy
 
-Not defined yet. `npm run build` makes a static site in `dist/`. Ask the user for the host before first deploy.
+Target: https://plinko-wars.lab.pocs.plural.sh, on the ekslab `mgmt` cluster.
+
+1. Merge to `main`. The `image` workflow pushes `ghcr.io/pluralsh-demos/cautious-octo-couscous:sha-<full sha>` (and `latest`).
+2. In `pluralsh-demos/plrl-eksdemo-mgmt`, set `image.tag` in `bootstrap/apps/plinko-wars.yaml` to that tag and merge. Plural CD renders this repo's `deploy/` chart (from `main`) with those values.
+3. Ingress: Traefik serves the `nginx` class, external-dns writes the Route53 record and cert-manager's `letsencrypt-prod` issues TLS (`bootstrap/ingress/` in the mgmt repo).
+
+The cluster pulls the image without credentials, so the GHCR package must be public.
 
 ## Decisions
 
 - 2026-12-01: Use `SPEC.md` as the source of truth for rules and balance.
+- 2026-12-02: Deploy with Plural CD to the ekslab `mgmt` cluster at plinko-wars.lab.pocs.plural.sh. Pin image tags to commit SHAs.
 
 ## Open items
 
 1. Play one full run. Tune balance (`SPEC.md` section 8).
 2. Fill out `ideas-and-experiments.md`.
-3. Choose deploy host. Write the steps in "How to deploy".
+3. Make the GHCR package public and merge the mgmt-repo PR. Then check the site.
 4. Review and commit the uncommitted changes.
 
 ## Log
 
 - 2026-12-01: Initial commit `63c1869`. Context log filled out.
 - 2026-12-02: Added headless AI playtester (`sim/`) with batch, compare, items, sweep, tune, and campaign commands.
+- 2026-12-02: Wired deploy to plinko-wars.lab.pocs.plural.sh. Added the ServiceDeployment and ingress stack in plrl-eksdemo-mgmt.
