@@ -5,15 +5,18 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p sim",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "sim": "tsx sim/cli.ts"
   },
   "dependencies": {
     "matter-js": "0.20.0"
   },
   "devDependencies": {
     "@types/matter-js": "^0.19.0",
+    "@types/node": "^24.19.4",
+    "tsx": "^4.23.15",
     "typescript": "5.6.3",
     "vite": "6.0.3"
   }

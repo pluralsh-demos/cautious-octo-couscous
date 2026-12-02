@@ -14,7 +14,9 @@ Update the "Status" section and add a line to the "Log" section after each step.
 - Initial commit `63c1869` exists. It holds the first code and `SPEC.md`.
 - Uncommitted work: edits to `SPEC.md`, `src/board.ts`, `src/config.ts`, `src/fx.ts`, `src/main.ts`, `src/render.ts`.
 - Untracked: `context.log.md`, `ideas-and-experiments.md` (title only), `package-lock.json`.
-- Game was never played. No automated tests.
+- Game was never played by a human. No automated tests.
+- AI playtester added in `sim/` (branch `feat/ai-playtester`, uncommitted). `npm run sim -- help`. See `sim/README.md`.
+- First sim findings (default balance): fresh-save win rate is 1-10% for all bots. The boss clears 0-22%. With meta upgrades, the median first win is run 5.
 - Deploy target is not chosen.
 
 ## Environment
@@ -59,3 +61,4 @@ Not defined yet. `npm run build` makes a static site in `dist/`. Ask the user fo
 ## Log
 
 - 2026-12-01: Initial commit `63c1869`. Context log filled out.
+- 2026-12-02: Added headless AI playtester (`sim/`) with batch, compare, items, sweep, tune, and campaign commands.

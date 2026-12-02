@@ -1,0 +1,8 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "allowImportingTsExtensions": true
+  },
+  "include": [".", "../src/board.ts", "../src/layout.ts", "../src/meta.ts", "../src/upgrades.ts", "../src/encounters.ts", "../src/rng.ts", "../src/config.ts", "../src/types.ts"]
+}
