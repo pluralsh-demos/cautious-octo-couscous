@@ -364,7 +364,7 @@ const drawAim = (ctx: CanvasRenderingContext2D, game: GameState): void => {
   ctx.globalAlpha = 1
 }
 
-const drawTitle = (ctx: CanvasRenderingContext2D, game: GameState): void => {
+const drawTitle = (ctx: CanvasRenderingContext2D, game: GameState, musicOn: boolean): void => {
   drawText(ctx, 'PLINKO WARS', W / 2, 62, 38, COLORS.bumper, 'center')
   drawText(ctx, `Beat ${ENCOUNTERS.length - 1} foes. Defeat ${ENCOUNTERS[BOSS_ENCOUNTER].name}.`, W / 2, 90, 13, COLORS.dim, 'center')
   const { bank, best, wins } = game.meta
@@ -385,6 +385,7 @@ const drawTitle = (ctx: CanvasRenderingContext2D, game: GameState): void => {
     )
   })
   drawButton(ctx, 'START RUN')
+  drawText(ctx, `Press M to turn music ${musicOn ? 'off' : 'on'}`, W / 2, 650, 12, COLORS.dim, 'center')
 }
 
 const drawShop = (ctx: CanvasRenderingContext2D, game: GameState): void => {
@@ -419,11 +420,11 @@ const drawRunEnd = (ctx: CanvasRenderingContext2D, game: GameState): void => {
   drawText(ctx, 'Click or press Enter to continue', W / 2, 450, 14, COLORS.dim, 'center')
 }
 
-const drawOverlay = (ctx: CanvasRenderingContext2D, game: GameState): void => {
+const drawOverlay = (ctx: CanvasRenderingContext2D, game: GameState, musicOn: boolean): void => {
   if (game.phase === 'playing') return
   ctx.fillStyle = 'rgba(7, 6, 26, 0.92)'
   ctx.fillRect(0, 0, W, H)
-  if (game.phase === 'title') drawTitle(ctx, game)
+  if (game.phase === 'title') drawTitle(ctx, game, musicOn)
   else if (game.phase === 'shop') drawShop(ctx, game)
   else drawRunEnd(ctx, game)
 }
@@ -436,6 +437,7 @@ export const draw = (
   floaters: readonly FloatingText[],
   story: Story,
   camera: Camera,
+  musicOn: boolean,
 ): void => {
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.fillStyle = COLORS.bg
@@ -471,7 +473,7 @@ export const draw = (
 
   drawHud(ctx, game)
   drawToolBar(ctx, game)
-  drawOverlay(ctx, game)
+  drawOverlay(ctx, game, musicOn)
   ctx.restore()
 
   ctx.fillStyle = COLORS.bumper

@@ -1,3 +1,4 @@
+import { resumeAudio } from './audio'
 import { Board, BoardEvents, ResolvedBall, ballsNearFloor, createBoard, dropBall, rebuildBoard, stepBoard } from './board'
 import {
   BALL_R,
@@ -20,6 +21,7 @@ import { DropOutcome, earnsFoeDrop, pickEnemyDropX, previewDrop, resolveDrop, ti
 import { Fx, pegHitPitch } from './fx'
 import { Layout, generateLayout } from './layout'
 import { applyMeta, buyMeta, META_UPGRADES, settleRun, startingRelics } from './meta'
+import { Music, type TrackName } from './music'
 import { applyPegEdits, ownedTools, resolveToolClick, spendTool } from './pegEdits'
 import { Camera, GATE_COLORS, ZONE_STYLES, buttonRect, draw, hitRect, listCardRect, toolChipRect } from './render'
 import { createRng, shuffle } from './rng'
@@ -33,6 +35,7 @@ const ctx = canvas?.getContext('2d')
 if (!canvas || !ctx) throw new Error('Canvas #game not found')
 
 const fx = new Fx()
+const music = new Music()
 const story = new Story()
 let floaters: FloatingText[] = []
 let pendingDrops: number[] = []
@@ -226,6 +229,20 @@ const checkEncounterEnd = (): void => {
   fx.beep(200, 0.3)
 }
 
+const trackFor = (): TrackName | null => {
+  switch (game.phase) {
+    case 'title':
+      return 'title'
+    case 'playing':
+      return ENCOUNTERS[game.encounter].isBoss ? 'boss' : 'battle'
+    case 'shop':
+    case 'victory':
+      return 'shop'
+    case 'over':
+      return null
+  }
+}
+
 const tick = (): void => {
   fx.update()
   story.update()
@@ -324,6 +341,7 @@ const handleClick = (event: MouseEvent): void => {
 }
 
 const handleKey = (event: KeyboardEvent): void => {
+  if (event.key === 'm' || event.key === 'M') return music.toggle()
   const isConfirm = event.key === 'Enter' || event.key === ' '
   const digit = Number(event.key) - 1
 
@@ -360,6 +378,14 @@ canvas.addEventListener('contextmenu', (event) => {
 canvas.addEventListener('click', handleClick)
 window.addEventListener('keydown', handleKey)
 
+// Browsers only allow audio after a user gesture.
+const unlockAudio = (): void => {
+  resumeAudio()
+  music.unlock()
+}
+window.addEventListener('pointerdown', unlockAudio)
+window.addEventListener('keydown', unlockAudio)
+
 const findKillShot = (): ResolvedBall | undefined => {
   if (game.phase !== 'playing' || game.enemyHp <= 0) return undefined
   return ballsNearFloor(board, SLOWMO_ZONE_Y).find((ball) => ball.owner === 'player' && scoreFor(ball).damage >= game.enemyHp)
@@ -387,7 +413,10 @@ const frame = (now: number): void => {
     tick()
     accumulator -= STEP_MS
   }
-  draw(ctx, game, board, fx, floaters, story, camera)
+  music.play(trackFor())
+  music.setIntensity(game.phase === 'playing' ? game.enrage : 0)
+  music.setTimeScale(timeScale)
+  draw(ctx, game, board, fx, floaters, story, camera, music.enabled)
   requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)

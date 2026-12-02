@@ -1,3 +1,5 @@
+import { getAudioContext } from './audio'
+
 export interface Particle {
   x: number
   y: number
@@ -15,7 +17,6 @@ export const pegHitPitch = (hitCount: number, baseHz: number, maxSteps: number):
 export class Fx {
   particles: Particle[] = []
   shake = 0
-  private audio: AudioContext | null = null
 
   burst(x: number, y: number, color: string, count: number): void {
     for (let i = 0; i < count; i++) {
@@ -37,17 +38,18 @@ export class Fx {
   }
 
   beep(frequency: number, durationSec = 0.08): void {
+    const audio = getAudioContext()
+    if (!audio) return
     try {
-      this.audio ??= new AudioContext()
-      const osc = this.audio.createOscillator()
-      const gain = this.audio.createGain()
+      const osc = audio.createOscillator()
+      const gain = audio.createGain()
       osc.frequency.value = frequency
       osc.type = 'triangle'
-      gain.gain.setValueAtTime(0.08, this.audio.currentTime)
-      gain.gain.exponentialRampToValueAtTime(0.0001, this.audio.currentTime + durationSec)
-      osc.connect(gain).connect(this.audio.destination)
+      gain.gain.setValueAtTime(0.08, audio.currentTime)
+      gain.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + durationSec)
+      osc.connect(gain).connect(audio.destination)
       osc.start()
-      osc.stop(this.audio.currentTime + durationSec)
+      osc.stop(audio.currentTime + durationSec)
     } catch {
       // Audio is optional. Ignore blocked or missing AudioContext.
     }

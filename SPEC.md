@@ -191,6 +191,8 @@ src/
   sprites.ts     Pixel grids, sprite cache, draw helper
   render.ts      Board, HUD, overlays, cards, top-level draw
   fx.ts          Particles, screen shake, WebAudio beeps
+  music.ts       Procedural chiptune background music (title, battle, boss, shop loops)
+  audio.ts       Shared AudioContext, unlocked on first input
   duel.ts        Pure two-sided combat: bin mirror, drop reducer, foe aim
   rng.ts         Seeded RNG (mulberry32), range, shuffle
   zones.ts       Board zones: types, validation, placement, per-ball effects (pure)

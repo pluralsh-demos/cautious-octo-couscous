@@ -58,3 +58,4 @@ export const SHOP_OFFER_COUNT = 4
 export const SHOP_PRICE_GROWTH = 0.25
 export const WIN_BANK_MULTIPLIER = 1.5
 export const META_KEY = 'plinko-wars-meta'
+export const MUSIC_KEY = 'plinko-wars-music'
